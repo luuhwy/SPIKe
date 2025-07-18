@@ -12,7 +12,7 @@ p_nnz_values: [4, 8]
 # Replace these paths with your actual matrix files
 test_matrices:
   all:
-    - "../../../rootdata/mtx/amazon-2008/amazon-2008.mtx"
+    - "../../../preFree/data/mtx/amazon-2008/amazon-2008.mtx"
     #- "../../../../rootdata/mtx/uk-2002/uk-2002.mtx"
     #- "../../../../rootdata/mtx/circuit5M/circuit5M.mtx"
     # Additional matrices can be added here
@@ -30,6 +30,11 @@ performance_test:
 
 # GPU selection (0-based index)
 gpu_device: 0
+
+# Execution command prefix for cluster/slurm environment
+# Leave empty for direct execution, or set to slurm command for cluster
+execution_prefix: ["yhrun", "-G", "1", "-p", "h100x"]
+
 
 # Output settings
 output:

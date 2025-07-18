@@ -35,7 +35,23 @@ class SpMVAutoTuner:
         with open(config_path, 'r') as f:
             return yaml.safe_load(f)
     
-
+    def build_execution_command(self, executable_path, matrix_path):
+        """Build the complete execution command based on configuration"""
+        # Get execution prefix from config (for cluster environments)
+        execution_prefix = self.config.get('execution_prefix', [])
+        
+        # Build the command
+        if execution_prefix:
+            # For cluster environments like slurm
+            command = execution_prefix + [str(executable_path), matrix_path]
+        else:
+            # For direct execution
+            command = [str(executable_path), matrix_path]
+        
+        # Log the command for debugging
+        logger.debug(f"Executing command: {' '.join(command)}")
+        
+        return command
     
     def validate_matrix(self, matrix_path):
         """Validate that matrix file can be processed"""
@@ -45,8 +61,10 @@ class SpMVAutoTuner:
             return False
             
         try:
+            # Build execution command with cluster prefix if needed
+            command = self.build_execution_command(test_exe, matrix_path)
             result = subprocess.run(
-                [str(test_exe), matrix_path],
+                command,
                 capture_output=True,
                 text=True,
                 timeout=240
@@ -265,8 +283,10 @@ class SpMVAutoTuner:
         test_exe = self.build_dir / 'cuda_perftest'
         
         try:
+            # Build execution command with cluster prefix if needed
+            command = self.build_execution_command(test_exe, matrix_path)
             result = subprocess.run(
-                [str(test_exe), matrix_path],
+                command,
                 capture_output=True,
                 text=True,
                 timeout=240
