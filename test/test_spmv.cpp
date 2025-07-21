@@ -31,7 +31,7 @@ int eQcheck(valT *tmp1, valT *tmp2, int length)
         if (fabs(val1 - val2) / fmax(fabs(val1), fabs(val2)) > tolerance)
         {
             printf("Error at index (%d), res(%4.15f), our(%4.15f), please check your code!\n", i, val1, val2);
-            // return -1; TODO: !!!
+            return -1;
         }
     }
 #else
@@ -45,7 +45,7 @@ int eQcheck(valT *tmp1, valT *tmp2, int length)
         if (fabs(val1 - val2) / fmax(fabs(val1), fabs(val2)) > tolerance)
         {
             printf("Error at index (%d), res(%4.3f), our(%4.3f), please check your code!\n", i, val1, val2);
-            // return -1; TODO: !!!
+            return -1;
         }
     }
 #endif

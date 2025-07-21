@@ -33,7 +33,7 @@ endif()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")
+file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")
 
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
@@ -69,7 +69,7 @@ file(GLOB cuda_utilities "${CUDA_UTILITIES_PATH}/*.cpp")
 add_library(cuda_utilities_lib STATIC ${cuda_utilities})
 target_link_libraries(cuda_utilities_lib PRIVATE CUDA::cusparse)
 
-file(GLOB CUDA_TEST_FILES "${CUDA_TEST_PATH}/test_cdspmv.cpp")
+file(GLOB CUDA_TEST_FILES "${CUDA_TEST_PATH}/test_spmv.cpp")
 message(STATUS "CUDA_TEST_FILES: ${CUDA_TEST_FILES}")
 
 if(CUDA_TEST_FILES)
@@ -109,4 +109,28 @@ if(STATISTIC_FILES)
     message(STATUS "Added statistic executable")
 else()
     message(WARNING "No statistic files found!")
+endif()
+
+# Add PageRank executable
+set(CUDA_APPS_PATH ${CMAKE_CURRENT_SOURCE_DIR}/apps)
+file(GLOB PAGERANK_FILES "${CUDA_APPS_PATH}/test_pagerank.cpp" "${CUDA_APPS_PATH}/PageRank.cu")
+if(PAGERANK_FILES)
+    add_executable(pagerank ${PAGERANK_FILES})
+    set_property(TARGET pagerank PROPERTY CUDA_SEPARABLE_COMPILATION ON)
+    target_include_directories(pagerank PRIVATE 
+        ${PROJECT_SOURCE_DIR}/include
+        ${CUDA_APPS_PATH}
+        ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
+    )
+
+    target_link_libraries(pagerank PRIVATE 
+        PreFreelib 
+        cuda_utilities_lib 
+        CUDA::cusparse
+        CUDA::cudart
+    )
+    
+    message(STATUS "Added PageRank executable")
+else()
+    message(WARNING "No PageRank files found!")
 endif()
