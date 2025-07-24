@@ -1,0 +1,138 @@
+#!/bin/bash
+
+source ../../h100_env.sh 
+
+cd build
+make -j
+
+CSV_FILE="../perf/core_h100_temp.csv"
+echo "Matrix,rows,cols,nnzs,our_perf,cusparse_perf,our_pre,cusparse_pre" > "$CSV_FILE"
+
+# 指定的数据集列表（按顺序）
+MATRIX_LIST=(
+    # "europe_osm"
+    # "web-Google"
+    # "web-Stanford"
+    # "webbase-2001"
+    "hollywood-2009"
+    # "soc-sign-epinions"
+    # "road_usa"
+    # "wiki-Talk"
+    # "coAuthorsDBLP"
+    # "coPapersCiteseer"
+    # "road_central"
+    # "roadNet-CA"
+    # "cit-Patents"
+    # "as-Skitter"
+    # "uk-2002"
+    # "indochina-2004"
+    # "arabic-2005"
+    # "in-2004"
+    # "patents"
+    # "italy_osm"
+    # "asia_osm"
+    # "amazon-2008"
+    # "web-BerkStan"
+    # "Stanford"
+    # "sk-2005"
+    # "it-2004"
+    # "uk-2005"
+    # "wb-edu"
+    # "web-NotreDame"
+    # "ljournal-2008"
+    # "dblp-2010"
+    # "amazon0505"
+    # "bcsstk39"
+    # "poisson3Db"
+    # "circuit5M"
+    # "fem_hifreq_circuit"
+    # "memchip"
+    # "thermal2"
+    # "FEM_3D_thermal2"
+    # "HV15R"
+    # "cfd2"
+    # "cfd1"
+    "cage15"
+    # "FullChip"
+    # "Freescale1"
+    # "mouse_gene"
+    # "human_gene1"
+    # "Ga41As41H72"
+    # "Si41Ge41H72"
+    # "TSOPF_RS_b2383"
+    # "kkt_power"
+    # "helm2d03"
+    # "parabolic_fem"
+    # "crankseg_1"
+    # "af_shell10"
+    # "gearbox"
+    # "bmw3_2"
+    # "oilpan"
+    # "gyro_k"
+    # "pwtk"
+    # "SiO2"
+    # "circuit5M_dc"
+    # "dielFilterV2real"
+    # "rajat31"
+    # "audikw_1"
+)
+
+echo "Will test ${#MATRIX_LIST[@]} specified matrices"
+
+# 计数器
+count=0
+total=${#MATRIX_LIST[@]}
+
+for matrix_name in "${MATRIX_LIST[@]}"; do
+    count=$((count + 1))
+    
+    # 构建mtx文件路径
+    mtx_file="../../../preFree/data/mtx/$matrix_name/$matrix_name.mtx"
+    
+    echo "Testing [$count/$total]: $matrix_name"
+    
+    # 检查文件是否存在
+    if [ ! -f "$mtx_file" ]; then
+        echo "  File not found: $mtx_file - recorded as MISSING"
+        echo "$matrix_name,,,MISSING,MISSING,MISSING,MISSING,MISSING" >> "$CSV_FILE"
+        sync
+        continue
+    fi
+    
+    output=$(yhrun -G 1 -p h100x ./cuda_perftest "$mtx_file" 2>&1)
+    
+    # 解析矩阵维度信息（无论运行成功失败都尝试解析）
+    rows=$(echo "$output" | grep "rows:" | sed 's/.*rows: *\([0-9]*\).*/\1/')
+    cols=$(echo "$output" | grep "cols:" | sed 's/.*cols: *\([0-9]*\).*/\1/')
+    nnzs=$(echo "$output" | grep "nnzs:" | sed 's/.*nnzs: *\([0-9]*\).*/\1/')
+    
+    if [ $? -eq 0 ]; then
+        # 运行成功，尝试解析性能数据
+        our_perf=$(echo "$output" | grep "our_perf:" | sed 's/.*our_perf: *\([0-9.]*\) *ms.*/\1/')
+        our_pre=$(echo "$output" | grep "our_perf:" | sed 's/.*our_pre: *\([0-9.]*\) *ms.*/\1/')
+        cusparse_perf=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_perf: *\([0-9.]*\) *ms.*/\1/')
+        cusparse_pre=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_pre: *\([0-9.]*\) *ms.*/\1/')
+        
+        if [[ -n "$our_perf" && -n "$cusparse_perf" && -n "$our_pre" && -n "$cusparse_pre" ]]; then
+            # 所有数据解析成功
+            echo "$matrix_name,$rows,$cols,$nnzs,$our_perf,$cusparse_perf,$our_pre,$cusparse_pre" >> "$CSV_FILE"
+            sync
+            echo "  Done - ${rows}x${cols}, nnzs:${nnzs}, our: ${our_perf}ms, cusparse: ${cusparse_perf}ms"
+        else
+            # 解析失败，使用 OOM 标记
+            echo "$matrix_name,$rows,$cols,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
+            sync
+            echo "  Parse failed - recorded as OOM"
+        fi
+    else
+        # 运行失败，使用 OOM 标记
+        echo "$matrix_name,$rows,$cols,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
+        sync
+        echo "  Run failed - recorded as OOM"
+    fi
+done
+
+echo ""
+echo "Test completed. Results saved to: $CSV_FILE"
+echo "Total tested: $(tail -n +2 "$CSV_FILE" | wc -l) matrices"
+echo "Expected: $total matrices"

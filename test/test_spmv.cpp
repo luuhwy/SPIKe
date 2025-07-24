@@ -287,6 +287,10 @@ int main(int argc, char **argv)
     printf("\n===%s===\n\n", filename);
 
     mmio_allinone(&rowA, &colA, &nnzA, &isSymmetricA, &csrRowPtr, &csrColInd, &csrVal, filename);
+    printf("rows:%d \n", rowA);
+    printf("cols:%d \n", colA);
+    printf("nnzs:%d \n", nnzA);
+    
     valT *X_val = (valT *)malloc(sizeof(valT) * colA);
     initVec(X_val, colA);
     initVec(csrVal, nnzA);

@@ -153,9 +153,10 @@ template <int TILE_NNZ, int BLOCK_SIZE, int LONG_ROW_THREADS>
 __device__ __forceinline__ void
 red_row_long_short_specialized(
     const int n_reduce_rows_num, const int tid_in_block, const int block_id,
-    const int tileStartRow, const int tileEndRow,
+    const int tileStartRow, const int tileEndRow, const int tile_start_nnz,
     const int *__restrict__ row_ptr, const valT *__restrict__ smem, valT *__restrict__ y)
 {
+  const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
   // ====================================================================================
   // 阶段 0: 共享内存声明
   // ====================================================================================
@@ -176,14 +177,21 @@ red_row_long_short_specialized(
     // 使用 s_final_sums 作为临时存储来初始化，避免额外写操作
     if (lane_id < n_reduce_rows_num)
     {
-      my_len = row_ptr[tileStartRow + lane_id + 1] - row_ptr[tileStartRow + lane_id];
-      s_final_sums[lane_id] = 0.0; // 顺便初始化
+      const int my_row_idx = tileStartRow + lane_id;
+      const int row_start = row_ptr[my_row_idx];
+      const int row_end = row_ptr[my_row_idx + 1];
+      const int tile_row_start = max(row_start, tile_start_nnz);
+      const int tile_row_end = min(row_end, tile_end_nnz);
+      my_len = max(0, tile_row_end - tile_row_start);
+
+      s_final_sums[lane_id] = 0.0f; // 顺便初始化
     }
 
     int max_len = my_len;
     int max_idx = lane_id;
 
     // 使用Warp内shuffle指令并行寻找最大值及其索引
+#pragma unroll
     for (int offset = 16; offset > 0; offset >>= 1)
     {
       int remote_len = __shfl_down_sync(0xFFFFFFFF, max_len, offset);
@@ -237,8 +245,8 @@ red_row_long_short_specialized(
       }
 
       // 步骤 2: 每个Warp的0号线程将结果写入共享内存
-      const int warp_id = tid_in_block / 32;
-      const int lane_id = tid_in_block % 32;
+      const int warp_id = tid_in_block >> 5;
+      const int lane_id = tid_in_block & 31;
       if (lane_id == 0)
       {
         s_warp_sums[warp_id] = thread_sum;
@@ -303,7 +311,7 @@ red_row_long_short_specialized(
   // 由第一个Warp聚合所有Warp的结果
   if (tid_in_block < 32 && long_row_local_idx != -1)
   {
-    const int num_warps = LONG_ROW_THREADS / 32;
+    const int num_warps = LONG_ROW_THREADS >> 5;
     valT final_long_row_sum = (tid_in_block < num_warps) ? s_warp_sums[tid_in_block] : 0.0;
 
     for (int offset = 16; offset > 0; offset >>= 1)
@@ -339,17 +347,23 @@ red_row_long_short_specialized(
   }
 }
 
+template <int TILE_NNZ>
 __device__ __forceinline__ bool
 is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
                    const int *__restrict__ d_ptr,
-                   const int tid_in_block)
+                   const int tid_in_block, const int tile_start_nnz)
 {
+  const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
   const int lane_id = tid_in_block & 31;
   int my_len = 0;
   if (lane_id < n_reduce_rows_num)
   {
     const int my_row_idx = tileStartRow + lane_id;
-    my_len = d_ptr[my_row_idx + 1] - d_ptr[my_row_idx];
+    const int row_start = d_ptr[my_row_idx];
+    const int row_end = d_ptr[my_row_idx + 1];
+    const int tile_row_start = max(row_start, tile_start_nnz);
+    const int tile_row_end = min(row_end, tile_end_nnz);
+    my_len = max(0, tile_row_end - tile_row_start);
   }
   int total_nnz = my_len;
   int max_len = my_len;
@@ -376,13 +390,13 @@ template <int TILE_NNZ, int BLOCK_SIZE, int VECTOR_SIZE>
 __device__ __forceinline__ void
 dispatch_reduction_strategy(
     bool use_uneven, int n_reduce_rows_num,
-    int tid_in_block, int block_id, int tileStartRow, int tileEndRow,
+    int tid_in_block, int block_id, int tileStartRow, int tileEndRow, const int tile_start_nnz,
     const int *__restrict__ d_ptr, const valT *__restrict__ smem, valT *__restrict__ y)
 {
   if (use_uneven)
   {
     red_row_long_short_specialized<TILE_NNZ, BLOCK_SIZE, 96>(n_reduce_rows_num, tid_in_block, block_id,
-                                                   tileStartRow, tileEndRow, d_ptr, smem, y);
+                                                   tileStartRow, tileEndRow, tile_start_nnz, d_ptr, smem, y);
   }
   else
   {
@@ -415,8 +429,9 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
 {
   extern __shared__ valT middle_s[];
   const int last = d_ptr[rowA] - 1;
-  const int tileNnz = BLOCK_SIZE * P_NNZ;
-  int blockNnzStart = tileNnz * blockIdx.x;
+  constexpr int tileNnz = BLOCK_SIZE * P_NNZ;
+  const int blockNnzStart = tileNnz * blockIdx.x;
+
 
 #pragma unroll
   for (int round = 0; round < P_NNZ; round++)
@@ -463,7 +478,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   // code 3: Three-level Balanced Branch code
   ////////////////////////////////////////////////////////////////////
   // fast
-  if (n_reduce_rows_num > BLOCK_SIZE / 4)
+  if (n_reduce_rows_num > (BLOCK_SIZE >> 2))
   {
     red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
                                         tileStartRow, tileEndRow,
@@ -483,7 +498,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   }
   ////////////////////////////////////////////////////////////////////
   // code 4: Three-level imbalanced Branch code
-  // if (n_reduce_rows_num > BLOCK_SIZE / 4)
+  // if (n_reduce_rows_num > (BLOCK_SIZE >> 2))
   // {
   //   red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
   //                                     tileStartRow, tileEndRow,
@@ -500,7 +515,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   //   __shared__ bool use_uneven_path;
   //   if ((threadIdx.x >> 5) == 0)
   //   {
-  //     bool decision = is_imbalanced_warp(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x);
+  //     bool decision = is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart);
   //     if (threadIdx.x == 0)
   //     {
   //       use_uneven_path = decision;
@@ -509,7 +524,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   //   __syncthreads();
   //   dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
   //       use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
-  //       tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
+  //       tileStartRow, tileEndRow, blockNnzStart, d_ptr, middle_s, d_y);
   // }
   ////////////////////////////////////////////////////////////////////
   // code 5: Fine-grained parallel branching
