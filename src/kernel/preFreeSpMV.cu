@@ -149,73 +149,35 @@ red_row_vector(const int tid_in_block, const int block_id,
   }
 }
 
-template <int TILE_NNZ, int BLOCK_SIZE, int LONG_ROW_THREADS>
+// 修改后的函数：接受预计算的最长行信息，避免重复计算
+template <int TILE_NNZ, int BLOCK_SIZE>
 __device__ __forceinline__ void
 red_row_long_short_specialized(
     const int n_reduce_rows_num, const int tid_in_block, const int block_id,
     const int tileStartRow, const int tileEndRow, const int tile_start_nnz,
+    const int long_row_local_idx, const int long_row_len, const int LONG_ROW_THREADS,
     const int *__restrict__ row_ptr, const valT *__restrict__ smem, valT *__restrict__ y)
 {
-  const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
+  // const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
   // ====================================================================================
   // 阶段 0: 共享内存声明
   // ====================================================================================
-  // s_long_row_info: [0] = max_len, [1] = local_idx
-  __shared__ int s_long_row_info[2];
   // s_final_sums: 存储所有行的最终计算结果
   __shared__ valT s_final_sums[32];
   // s_warp_sums: 用于长行处理时，存储每个warp的规约结果
   __shared__ valT s_warp_sums[BLOCK_SIZE / 32];
 
-  // ====================================================================================
-  // 阶段 1: 长行识别 (逻辑不变, 已足够高效)
-  // ====================================================================================
+  // 初始化共享内存
   if (tid_in_block < 32)
   {
-    const int lane_id = tid_in_block;
-    int my_len = -1;
-    // 使用 s_final_sums 作为临时存储来初始化，避免额外写操作
-    if (lane_id < n_reduce_rows_num)
-    {
-      const int my_row_idx = tileStartRow + lane_id;
-      const int row_start = row_ptr[my_row_idx];
-      const int row_end = row_ptr[my_row_idx + 1];
-      const int tile_row_start = max(row_start, tile_start_nnz);
-      const int tile_row_end = min(row_end, tile_end_nnz);
-      my_len = max(0, tile_row_end - tile_row_start);
-
-      s_final_sums[lane_id] = 0.0f; // 顺便初始化
-    }
-
-    int max_len = my_len;
-    int max_idx = lane_id;
-
-    // 使用Warp内shuffle指令并行寻找最大值及其索引
-#pragma unroll
-    for (int offset = 16; offset > 0; offset >>= 1)
-    {
-      int remote_len = __shfl_down_sync(0xFFFFFFFF, max_len, offset);
-      int remote_idx = __shfl_down_sync(0xFFFFFFFF, max_idx, offset);
-      if (remote_len > max_len)
-      {
-        max_len = remote_len;
-        max_idx = remote_idx;
-      }
-    }
-
-    if (lane_id == 0)
-    {
-      s_long_row_info[0] = max_len;
-      s_long_row_info[1] = max_idx;
-    }
+    s_final_sums[tid_in_block] = 0.0f;
   }
 
-  __syncthreads(); // 同步点1: 确保长行信息对所有线程可见
+  __syncthreads(); // 同步点1: 确保初始化完成
 
   // ====================================================================================
-  // 阶段 2: 非对称团队并行执行
+  // 阶段 2: 非对称团队并行执行（不需要重新检测，直接使用传入的信息）
   // ====================================================================================
-  const int long_row_local_idx = s_long_row_info[1];
 
   // ------------------------------------
   //  团队A: 长行突击队 (Long Row Assault Team)
@@ -291,7 +253,7 @@ red_row_long_short_specialized(
         break;
       case 0:
         break; // 长度为0，sum保持0
-      default: // 对于意外的长一些的“短行”，保留循环作为备用
+      default: // 对于意外的长一些的"短行"，保留循环作为备用
         for (int k = reduce_start_idx; k < reduce_end_idx; k++)
         {
           sum += smem[k];
@@ -347,11 +309,13 @@ red_row_long_short_specialized(
   }
 }
 
+// 修改后的函数：优化冗余计算，同时返回决策和最长行信息
 template <int TILE_NNZ>
-__device__ __forceinline__ bool
+__device__ __forceinline__ void
 is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
                    const int *__restrict__ d_ptr,
-                   const int tid_in_block, const int tile_start_nnz)
+                   const int tid_in_block, const int tile_start_nnz,
+                   bool &decision, int &max_len, int &max_idx)
 {
   const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
   const int lane_id = tid_in_block & 31;
@@ -365,38 +329,55 @@ is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
     const int tile_row_end = min(row_end, tile_end_nnz);
     my_len = max(0, tile_row_end - tile_row_start);
   }
-  int total_nnz = my_len;
-  int max_len = my_len;
+  max_len = my_len;
+  max_idx = lane_id;
+
 #pragma unroll
   for (int offset = 16; offset > 0; offset >>= 1)
   {
-    total_nnz += __shfl_down_sync(0xFFFFFFFF, total_nnz, offset);
-    max_len = max(max_len, __shfl_down_sync(0xFFFFFFFF, max_len, offset));
-  }
-  bool decision = false;
-  if (lane_id == 0)
-  {
-    const float DOMINANCE_FACTOR = 0.9f;
-    if (n_reduce_rows_num > 1 && total_nnz > 0)
+    int remote_len = __shfl_down_sync(0xFFFFFFFF, max_len, offset);
+    int remote_idx = __shfl_down_sync(0xFFFFFFFF, max_idx, offset);
+    if (remote_len > max_len)
     {
-      decision = (max_len > total_nnz * DOMINANCE_FACTOR);
+      max_len = remote_len;
+      max_idx = remote_idx;
     }
   }
+  decision = false;
+  if (lane_id == 0)
+  {
+    const float DOMINANCE_FACTOR = 0.7f;
+    decision = (max_len > TILE_NNZ * DOMINANCE_FACTOR);
+  }
   decision = __shfl_sync(0xFFFFFFFF, decision, 0);
-  return decision;
+  max_len = __shfl_sync(0xFFFFFFFF, max_len, 0);
+  max_idx = __shfl_sync(0xFFFFFFFF, max_idx, 0);
 }
+
 
 template <int TILE_NNZ, int BLOCK_SIZE, int VECTOR_SIZE>
 __device__ __forceinline__ void
 dispatch_reduction_strategy(
     bool use_uneven, int n_reduce_rows_num,
     int tid_in_block, int block_id, int tileStartRow, int tileEndRow, const int tile_start_nnz,
+    int max_len, int max_idx, // 新增：接收预计算的长行信息
     const int *__restrict__ d_ptr, const valT *__restrict__ smem, valT *__restrict__ y)
 {
   if (use_uneven)
   {
-    red_row_long_short_specialized<TILE_NNZ, BLOCK_SIZE, 96>(n_reduce_rows_num, tid_in_block, block_id,
-                                                   tileStartRow, tileEndRow, tile_start_nnz, d_ptr, smem, y);
+    /*
+    float dominance_ratio = (float)max_len / (float)TILE_NNZ;
+    int dynamic_long_threads = (int)(dominance_ratio * BLOCK_SIZE);
+    // 向上取整到最近的32的倍数，但不超过BLOCK_SIZE-32（留一些线程给短行）
+    dynamic_long_threads = ((dynamic_long_threads + 31) / 32) * 32;
+    dynamic_long_threads = min(dynamic_long_threads, BLOCK_SIZE - 32);
+    // dynamic_long_threads = max(dynamic_long_threads, 32);
+    */
+    const int dynamic_long_threads = 96;
+    red_row_long_short_specialized<TILE_NNZ, BLOCK_SIZE>(
+        n_reduce_rows_num, tid_in_block, block_id,
+        tileStartRow, tileEndRow, tile_start_nnz, max_idx, max_len, dynamic_long_threads,
+        d_ptr, smem, y);
   }
   else
   {
@@ -404,7 +385,6 @@ dispatch_reduction_strategy(
                                            tileStartRow, tileEndRow, d_ptr, smem, y);
   }
 }
-
 template <int BLOCK_SIZE>
 __device__ __forceinline__ unsigned int
 calculate_vector_size(int n_reduce_rows_num)
@@ -438,7 +418,11 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   {
     const int sIdx = threadIdx.x + round * BLOCK_SIZE;
     const int gIdx = min(blockNnzStart + sIdx, last);
-    middle_s[sIdx] = d_val[gIdx] * __ldg(&d_x[d_cols[gIdx]]);
+    const int col_idx = __ldg(&d_cols[gIdx]);
+    const valT val = __ldg(&d_val[gIdx]);
+    const valT x_val = __ldg(&d_x[col_idx]);
+    middle_s[sIdx] = val * x_val;
+    // middle_s[sIdx] = d_val[gIdx] * __ldg(&d_x[d_cols[gIdx]]);
   }
   __syncthreads();
   const int tileStartRow = min(start_row[blockIdx.x], rowA);
@@ -478,54 +462,65 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   // code 3: Three-level Balanced Branch code
   ////////////////////////////////////////////////////////////////////
   // fast
-  if (n_reduce_rows_num > (BLOCK_SIZE >> 2))
-  {
-    red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-                                        tileStartRow, tileEndRow,
-                                        d_ptr, middle_s, d_y);
-  }
-  else if (n_reduce_rows_num == 1)
-  {
-    red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-                                       tileStartRow,
-                                       d_ptr, middle_s, d_y);
-  }
-  else
-  {
-    red_row_vector<tileNnz, BLOCK_SIZE, 4>(
-        threadIdx.x, blockIdx.x,
-        tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
-  }
-  ////////////////////////////////////////////////////////////////////
-  // code 4: Three-level imbalanced Branch code
-  // if (n_reduce_rows_num > (BLOCK_SIZE >> 2))
+  // if (n_reduce_rows_num > 32)
   // {
   //   red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-  //                                     tileStartRow, tileEndRow,
-  //                                     d_ptr, middle_s, d_y);
+  //                                       tileStartRow, tileEndRow,
+  //                                       d_ptr, middle_s, d_y);
   // }
   // else if (n_reduce_rows_num == 1)
   // {
   //   red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-  //                                    tileStartRow,
-  //                                    d_ptr, middle_s, d_y);
+  //                                      tileStartRow,
+  //                                      d_ptr, middle_s, d_y);
   // }
   // else
   // {
-  //   __shared__ bool use_uneven_path;
-  //   if ((threadIdx.x >> 5) == 0)
-  //   {
-  //     bool decision = is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart);
-  //     if (threadIdx.x == 0)
-  //     {
-  //       use_uneven_path = decision;
-  //     }
-  //   }
-  //   __syncthreads();
-  //   dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
-  //       use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
-  //       tileStartRow, tileEndRow, blockNnzStart, d_ptr, middle_s, d_y);
+  //   red_row_vector<tileNnz, BLOCK_SIZE, 4>(
+  //       threadIdx.x, blockIdx.x,
+  //       tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
   // }
+  ////////////////////////////////////////////////////////////////////
+  // code 4: Three-level imbalanced Branch code
+  if (n_reduce_rows_num > 32)
+  {
+    red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
+                                      tileStartRow, tileEndRow,
+                                      d_ptr, middle_s, d_y);
+  }
+  else if (n_reduce_rows_num == 1)
+  {
+    red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
+                                     tileStartRow,
+                                     d_ptr, middle_s, d_y);
+  }
+else
+  {
+    // __shared__ bool use_uneven_path;
+    __shared__ int s_imbalance_info[3];
+    if ((threadIdx.x >> 5) == 0)
+    {
+      bool decision;
+      int max_len, max_idx;
+      is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart,
+                                   decision, max_len, max_idx);
+      if (threadIdx.x == 0)
+      {
+        s_imbalance_info[0] = decision ? 1 : 0;
+        s_imbalance_info[1] = max_len;
+        s_imbalance_info[2] = max_idx;
+      }
+    }
+    __syncthreads();
+    const bool use_uneven_path = (s_imbalance_info[0] == 1);
+    const int max_len = s_imbalance_info[1];
+    const int max_idx = s_imbalance_info[2];
+    
+    dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
+        use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
+        tileStartRow, tileEndRow, blockNnzStart, max_len, max_idx,
+        d_ptr, middle_s, d_y);
+  }
   ////////////////////////////////////////////////////////////////////
   // code 5: Fine-grained parallel branching
   // if (n_reduce_rows_num > BLOCK_SIZE)
