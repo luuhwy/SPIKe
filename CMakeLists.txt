@@ -20,7 +20,13 @@ endif()
 
 # CUDA settings
 set(CMAKE_CUDA_SEPARABLE_COMPILATION ON)
-set(CMAKE_CUDA_ARCHITECTURES "80")
+
+# 75: Turing (RTX 20)
+# 80: Ampere (A100) 
+# 86: Ampere (RTX 30)
+# 89: Ada Lovelace (RTX 40)
+# 90: Hopper (H100)
+set(CMAKE_CUDA_ARCHITECTURES "75;80;86;89;90")
 
 option(USE_FP64 "Enable fp64 support" ON)
 
@@ -111,26 +117,5 @@ else()
     message(WARNING "No statistic files found!")
 endif()
 
-# Add PageRank executable
-set(CUDA_APPS_PATH ${CMAKE_CURRENT_SOURCE_DIR}/apps)
-file(GLOB PAGERANK_FILES "${CUDA_APPS_PATH}/test_pagerank.cpp" "${CUDA_APPS_PATH}/PageRank.cu")
-if(PAGERANK_FILES)
-    add_executable(pagerank ${PAGERANK_FILES})
-    set_property(TARGET pagerank PROPERTY CUDA_SEPARABLE_COMPILATION ON)
-    target_include_directories(pagerank PRIVATE 
-        ${PROJECT_SOURCE_DIR}/include
-        ${CUDA_APPS_PATH}
-        ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
-    )
-
-    target_link_libraries(pagerank PRIVATE 
-        PreFreelib 
-        cuda_utilities_lib 
-        CUDA::cusparse
-        CUDA::cudart
-    )
-    
-    message(STATUS "Added PageRank executable")
-else()
-    message(WARNING "No PageRank files found!")
-endif()
+# Note: apps directory is now a separate project with its own CMakeLists.txt
+# To build apps, use: cd apps && mkdir build && cd build && cmake .. && make

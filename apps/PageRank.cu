@@ -1,5 +1,5 @@
 #include "PageRank.h"
-#include "../include/PreFree.h"
+#include "PreFreeMV.h"
 #include <time.h>
 
 // GPU内核：初始化PageRank向量

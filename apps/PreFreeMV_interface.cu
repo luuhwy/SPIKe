@@ -1,5 +1,5 @@
 #include "../include/common.h"
-#include "../include/PreFree.h"
+#include "PreFreeMV.h"
 
 
 // 外部声明preFreeSpMV_kernel（由preFreeSpMV.cu定义）
