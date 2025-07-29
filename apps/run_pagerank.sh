@@ -77,7 +77,7 @@ echo
 start_time=$(date +%s.%N)
 
 # 运行PageRank程序
-./build/pagerank "$MATRIX_FILE" "$@"
+yhrun -G 1 -p h100x ./build/pagerank "$MATRIX_FILE" "$@"
 
 # 记录结束时间
 end_time=$(date +%s.%N)

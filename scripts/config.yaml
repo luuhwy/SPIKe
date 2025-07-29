@@ -3,10 +3,10 @@
 # Unified configuration - no size classification
 
 # Code versions to test (1-5)
-code_versions: [1, 2, 3, 4, 5]
+code_versions: [1]
 
 # P_NNZ values to test
-p_nnz_values: [4, 8]
+p_nnz_values: [4]
 
 # Test matrices for unified configuration
 # Replace these paths with your actual matrix files

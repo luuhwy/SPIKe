@@ -151,3 +151,8 @@ inline void initVec(valT *vec, int length)
         }                                                                                                                                                                    \
     }
     
+
+__global__ void pre_start_rowPerTile(const int *__restrict__ row_ptr,
+                                     const int m,
+                                     int *__restrict__ start_row,
+                                     int tileSize);
