@@ -140,7 +140,7 @@ class SpMVAutoTuner:
   }
 #elif TEST_CODE_VERSION == 3
   // code 3: Three-level Balanced Branch code
-  if (n_reduce_rows_num > BLOCK_SIZE / 4)
+  if (n_reduce_rows_num > 32)
   {
     red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
                                         tileStartRow, tileEndRow,
@@ -160,7 +160,7 @@ class SpMVAutoTuner:
   }
 #elif TEST_CODE_VERSION == 4
   // code 4: Three-level imbalanced Branch code
-  if (n_reduce_rows_num > BLOCK_SIZE / 4)
+  if (n_reduce_rows_num > 32)
   {
     red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
                                       tileStartRow, tileEndRow,
@@ -174,19 +174,30 @@ class SpMVAutoTuner:
   }
   else
   {
-    __shared__ bool use_uneven_path;
+    // __shared__ bool use_uneven_path;
+    __shared__ int s_imbalance_info[3];
     if ((threadIdx.x >> 5) == 0)
     {
-      bool decision = is_imbalanced_warp(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x);
+      bool decision;
+      int max_len, max_idx;
+      is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart,
+                                   decision, max_len, max_idx);
       if (threadIdx.x == 0)
       {
-        use_uneven_path = decision;
+        s_imbalance_info[0] = decision ? 1 : 0;
+        s_imbalance_info[1] = max_len;
+        s_imbalance_info[2] = max_idx;
       }
     }
     __syncthreads();
+    const bool use_uneven_path = (s_imbalance_info[0] == 1);
+    const int max_len = s_imbalance_info[1];
+    const int max_idx = s_imbalance_info[2];
+    
     dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
         use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
-        tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
+        tileStartRow, tileEndRow, blockNnzStart, max_len, max_idx,
+        d_ptr, middle_s, d_y);
   }
 #elif TEST_CODE_VERSION == 5
   // code 5: Fine-grained parallel branching
@@ -243,16 +254,24 @@ class SpMVAutoTuner:
         with open(temp_src, 'w') as f:
             f.write(content)
         
-        # Update CMakeLists.txt temporarily
+        # Update CMakeLists.txt temporarily - ONLY include test version and common_kernels.cu
         cmake_file = self.project_root / 'CMakeLists.txt'
         with open(cmake_file, 'r') as f:
             cmake_content = f.read()
+        original_cmake_content = cmake_content  # Store original for later restoration
         
-        # Modify to use test source
+        # Modify to use only test source and common_kernels
         test_cmake = cmake_content.replace(
-            'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")',
-            f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/preFreeSpMV_test_{code_version}_{p_nnz}.cu")'
+            'file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")',
+            f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/preFreeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
         )
+        
+        # Also try the old pattern in case it exists
+        if 'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")' in test_cmake:
+            test_cmake = test_cmake.replace(
+                'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")',
+                f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/preFreeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
+            )
         
         with open(cmake_file, 'w') as f:
             f.write(test_cmake)
@@ -262,21 +281,29 @@ class SpMVAutoTuner:
         result = subprocess.run(['cmake', '..'], capture_output=True)
         if result.returncode != 0:
             logger.error(f"CMake failed: {result.stderr.decode()}")
+            # Restore original CMakeLists.txt
+            with open(cmake_file, 'w') as f:
+                f.write(original_cmake_content)
+            # Clean up temp source
+            if temp_src.exists():
+                temp_src.unlink()
             return False
             
         result = subprocess.run(['make', '-j4'], capture_output=True)
-        if result.returncode != 0:
+        success = result.returncode == 0
+        
+        if not success:
             logger.error(f"Make failed: {result.stderr.decode()}")
-            return False
         
         # Restore original CMakeLists.txt
         with open(cmake_file, 'w') as f:
-            f.write(cmake_content)
+            f.write(original_cmake_content)
         
         # Clean up temp source
-        temp_src.unlink()
+        if temp_src.exists():
+            temp_src.unlink()
         
-        return True
+        return success
     
     def run_performance_test(self, matrix_path, code_version, p_nnz):
         """Run performance test and extract results"""
@@ -385,6 +412,13 @@ class SpMVAutoTuner:
         results = self.results['matrices']
         if not results:
             logger.warning("No profiling results found!")
+            # Set default configuration when no results are available
+            logger.info("Using default configuration: code=4, P_NNZ=4")
+            self.results['best_config'] = {
+                'code_version': 4,
+                'p_nnz': 4,
+                'avg_speedup': 1.0
+            }
             return
             
         # Group by configuration
@@ -409,14 +443,23 @@ class SpMVAutoTuner:
                 best_avg_speedup = avg_speedup
                 best_config = config
         
-        self.results['best_config'] = {
-            'code_version': best_config[0],
-            'p_nnz': best_config[1],
-            'avg_speedup': best_avg_speedup
-        }
-        
-        logger.info(f"Best configuration: code={best_config[0]}, "
-                   f"P_NNZ={best_config[1]} with avg speedup {best_avg_speedup:.3f}x")
+        if best_config is None:
+            # Fallback to default if no valid configuration found
+            logger.warning("No valid configuration found, using default")
+            self.results['best_config'] = {
+                'code_version': 4,
+                'p_nnz': 4,
+                'avg_speedup': 1.0
+            }
+        else:
+            self.results['best_config'] = {
+                'code_version': best_config[0],
+                'p_nnz': best_config[1],
+                'avg_speedup': best_avg_speedup
+            }
+            
+            logger.info(f"Best configuration: code={best_config[0]}, "
+                       f"P_NNZ={best_config[1]} with avg speedup {best_avg_speedup:.3f}x")
     
     def generate_optimized_code(self):
         """Generate optimized CUDA code using Jinja2 templates"""
@@ -458,10 +501,16 @@ class SpMVAutoTuner:
         with open(cmake_file, 'r') as f:
             content = f.read()
         
-        # Update to include optimized version
+        # Update to include only optimized version - match the actual pattern in CMakeLists.txt
+        content = content.replace(
+            'file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")',
+            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/preFreeSpMV_gen.cu")'
+        )
+        
+        # Also handle the old pattern in case it exists
         content = content.replace(
             'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")',
-            'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/preFreeSpMV_gen.cu")'
+            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/preFreeSpMV_gen.cu")'
         )
         
         with open(cmake_file, 'w') as f:
