@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # output csv file
-output_file="results_merge_fp64.csv"
+output_file="results_merge_h100.csv"
 echo "Matrix,merge (ms)" > "$output_file"
 
 # Iterate through all subfolders in the ../../data/mtx/ directory
-for dir in /home/v-wangtuowei/wangluhan/data/mtx/*/; do
+for dir in ../../data/mtx/*/; do
     if [ -d "$dir" ]; then
         matrix_name=$(basename "$dir")
         mtx_file="$dir/$matrix_name.mtx"
@@ -14,7 +14,7 @@ for dir in /home/v-wangtuowei/wangluhan/data/mtx/*/; do
             echo "Processing $mtx_file..."
             
             # Run ./gpu_spmv and extract the setup and avg ms time
-            output=$(./gpu_spmv --mtx="$mtx_file" 2>&1)
+            output=$(yhrun -G 1 -p h100x gpu_spmv --mtx="$mtx_file" 2>&1)
             
             # Look for "fp64: ... setup ms, ... avg ms" pattern and extract avg ms
             spmv_time=$(echo "$output" | grep -oP "fp64: [0-9.]+ setup ms, \K[0-9.]+(?= avg ms)")

@@ -51,6 +51,9 @@ ifdef sm
 else 
     SM_ARCH = 350
 endif
+ifeq (890, $(findstring 890, $(SM_ARCH)))
+    SM_TARGETS 	+= -gencode=arch=compute_89,code=\"sm_89,compute_89\" 
+endif
 ifeq (800, $(findstring 800, $(SM_ARCH)))
     SM_TARGETS 	+= -gencode=arch=compute_80,code=\"sm_80,compute_80\" 
 endif

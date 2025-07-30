@@ -339,9 +339,6 @@ is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
     const float DOMINANCE_FACTOR = 0.7f;
     decision = (max_len > TILE_NNZ * DOMINANCE_FACTOR);
   }
-  decision = __shfl_sync(0xFFFFFFFF, decision, 0);
-  max_len = __shfl_sync(0xFFFFFFFF, max_len, 0);
-  max_idx = __shfl_sync(0xFFFFFFFF, max_idx, 0);
 }
 
 template <int TILE_NNZ, int BLOCK_SIZE, int VECTOR_SIZE>

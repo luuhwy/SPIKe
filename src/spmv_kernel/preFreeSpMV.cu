@@ -321,12 +321,12 @@ is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
   decision = false;
   if (lane_id == 0)
   {
-    const float DOMINANCE_FACTOR = 0.7f;
+    const float DOMINANCE_FACTOR = 0.9f;
     decision = (max_len > TILE_NNZ * DOMINANCE_FACTOR);
   }
-  decision = __shfl_sync(0xFFFFFFFF, decision, 0);
-  max_len = __shfl_sync(0xFFFFFFFF, max_len, 0);
-  max_idx = __shfl_sync(0xFFFFFFFF, max_idx, 0);
+  // decision = __shfl_sync(0xFFFFFFFF, decision, 0);
+  // max_len = __shfl_sync(0xFFFFFFFF, max_len, 0);
+  // max_idx = __shfl_sync(0xFFFFFFFF, max_idx, 0);
 }
 
 
@@ -437,65 +437,65 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   // code 3: Three-level Balanced Branch code
   ////////////////////////////////////////////////////////////////////
   // fast
-  // if (n_reduce_rows_num > 32)
-  // {
-  //   red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-  //                                       tileStartRow, tileEndRow,
-  //                                       d_ptr, middle_s, d_y);
-  // }
-  // else if (n_reduce_rows_num == 1)
-  // {
-  //   red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-  //                                      tileStartRow,
-  //                                      d_ptr, middle_s, d_y);
-  // }
-  // else
-  // {
-  //   red_row_vector<tileNnz, BLOCK_SIZE, 4>(
-  //       threadIdx.x, blockIdx.x,
-  //       tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
-  // }
-  ////////////////////////////////////////////////////////////////////
-  // code 4: Three-level imbalanced Branch code
   if (n_reduce_rows_num > 32)
   {
     red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-                                      tileStartRow, tileEndRow,
-                                      d_ptr, middle_s, d_y);
+                                        tileStartRow, tileEndRow,
+                                        d_ptr, middle_s, d_y);
   }
   else if (n_reduce_rows_num == 1)
   {
     red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
-                                     tileStartRow,
-                                     d_ptr, middle_s, d_y);
+                                       tileStartRow,
+                                       d_ptr, middle_s, d_y);
   }
-else
+  else
   {
-    // __shared__ bool use_uneven_path;
-    __shared__ int s_imbalance_info[3];
-    if ((threadIdx.x >> 5) == 0)
-    {
-      bool decision;
-      int max_len, max_idx;
-      is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart,
-                                   decision, max_len, max_idx);
-      if (threadIdx.x == 0)
-      {
-        s_imbalance_info[0] = decision ? 1 : 0;
-        s_imbalance_info[1] = max_len;
-        s_imbalance_info[2] = max_idx;
-      }
-    }
-    __syncthreads();
-    const bool use_uneven_path = (s_imbalance_info[0] == 1);
-    const int max_len = s_imbalance_info[1];
-    const int max_idx = s_imbalance_info[2];
-    
-    dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
-        use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
-        tileStartRow, tileEndRow, blockNnzStart, max_len, max_idx,
-        d_ptr, middle_s, d_y);
+    red_row_vector<tileNnz, BLOCK_SIZE, 4>(
+        threadIdx.x, blockIdx.x,
+        tileStartRow, tileEndRow, d_ptr, middle_s, d_y);
   }
+  ////////////////////////////////////////////////////////////////////
+  // code 4: Three-level imbalanced Branch code
+//   if (n_reduce_rows_num > 32)
+//   {
+//     red_row_thread<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
+//                                       tileStartRow, tileEndRow,
+//                                       d_ptr, middle_s, d_y);
+//   }
+//   else if (n_reduce_rows_num == 1)
+//   {
+//     red_row_block<tileNnz, BLOCK_SIZE>(threadIdx.x, blockIdx.x,
+//                                      tileStartRow,
+//                                      d_ptr, middle_s, d_y);
+//   }
+// else
+//   {
+//     // __shared__ bool use_uneven_path;
+//     __shared__ int s_imbalance_info[3];
+//     if ((threadIdx.x >> 5) == 0)
+//     {
+//       bool decision;
+//       int max_len, max_idx;
+//       is_imbalanced_warp<tileNnz>(tileStartRow, n_reduce_rows_num, d_ptr, threadIdx.x, blockNnzStart,
+//                                    decision, max_len, max_idx);
+//       if (threadIdx.x == 0)
+//       {
+//         s_imbalance_info[0] = decision ? 1 : 0;
+//         s_imbalance_info[1] = max_len;
+//         s_imbalance_info[2] = max_idx;
+//       }
+//     }
+//     __syncthreads();
+//     const bool use_uneven_path = (s_imbalance_info[0] == 1);
+//     const int max_len = s_imbalance_info[1];
+//     const int max_idx = s_imbalance_info[2];
+    
+//     dispatch_reduction_strategy<tileNnz, BLOCK_SIZE, 4>(
+//         use_uneven_path, n_reduce_rows_num, threadIdx.x, blockIdx.x,
+//         tileStartRow, tileEndRow, blockNnzStart, max_len, max_idx,
+//         d_ptr, middle_s, d_y);
+//   }
   ////////////////////////////////////////////////////////////////////
   // code 5: Fine-grained parallel branching
   // if (n_reduce_rows_num > BLOCK_SIZE)
