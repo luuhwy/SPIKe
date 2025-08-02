@@ -41,9 +41,9 @@
 #define VAL_CUDA_R_TYPE CUDA_R_64F
 #define BUF_CUDA_R_TYPE CUDA_R_64F
 #else
-#define valT half
+#define valT float
 #define BUF_CUDA_R_TYPE CUDA_R_32F
-#define VAL_CUDA_R_TYPE CUDA_R_16F
+#define VAL_CUDA_R_TYPE CUDA_R_32F
 #endif
 
 #define CUDA_CHECK_ERROR(call)                                            \

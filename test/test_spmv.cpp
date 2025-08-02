@@ -35,8 +35,8 @@ int eQcheck(valT *tmp1, valT *tmp2, int length)
         }
     }
 #else
-    // Use half precision (fp16), check for 3-4 significant digits
-    const float tolerance = 1e-1; // 3 significant digits for half precision
+    // Single precision (fp32): ~6-7 decimal digits  
+    const float tolerance = 1e-5;
     for (int i = 0; i < length; i++)
     {
         // Convert __half to float for computation

@@ -1,100 +1,68 @@
 cmake_minimum_required(VERSION 3.17)
-
-# Include required modules
-include(CheckLanguage)
-
 project(PreFreeApps LANGUAGES CXX C CUDA)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CUDA_STANDARD 11)
 
-if(POLICY CMP0077)
-    cmake_policy(SET CMP0077 NEW)
-endif()
-
-# Set policy for CUDA module removal
-if(POLICY CMP0146)
-    cmake_policy(SET CMP0146 NEW)
-endif()
-
-# CUDA settings
+# CUDA设置
 set(CMAKE_CUDA_SEPARABLE_COMPILATION ON)
-# 75: Turing (RTX 20)
-# 80: Ampere (A100) 
-# 86: Ampere (RTX 30)
-# 89: Ada Lovelace (RTX 40)
-# 90: Hopper (H100)
 set(CMAKE_CUDA_ARCHITECTURES "75;80;86;89;90")
 
+# 选项
 option(USE_FP64 "Enable fp64 support" ON)
-
 if(USE_FP64)
-    message(STATUS "FP64 is enabled")
     add_definitions(-Dfp64)
-else()
-    message(STATUS "FP64 is disabled")
 endif()
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# Include directories
+# 包含目录
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../include)
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../src)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
-# Check if CUDA is available
-check_language(CUDA)
-if(CMAKE_CUDA_COMPILER)
-    enable_language(CUDA)
-    message(STATUS "CUDA compiler found: ${CMAKE_CUDA_COMPILER}")
-    message(STATUS "CUDA version: ${CMAKE_CUDA_COMPILER_VERSION}")
-    message(STATUS "CUDA toolkit root: ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}")
-else()
-    message(FATAL_ERROR "CUDA compiler not found! Please install CUDA toolkit.")
-endif()
-
+# 找到CUDA
 find_package(CUDAToolkit REQUIRED COMPONENTS cusparse)
 
-# Create a library for PreFreeMV interface and kernel dependencies
-file(GLOB KERNEL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../src/kernel/*.cu")
-set(APPS_SOURCES 
-    "${CMAKE_CURRENT_SOURCE_DIR}/PreFreeMV_interface.cu"
-    ${KERNEL_SOURCES}
+# 查找主项目的库
+find_library(MAIN_PREFREELIB 
+    NAMES PreFreelib libPreFreelib.a
+    PATHS ${CMAKE_CURRENT_SOURCE_DIR}/../build
+    NO_DEFAULT_PATH
 )
 
-add_library(PreFreeAppsLib ${APPS_SOURCES})
-set_property(TARGET PreFreeAppsLib PROPERTY CUDA_SEPARABLE_COMPILATION ON)
-target_include_directories(PreFreeAppsLib PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
+if(NOT MAIN_PREFREELIB)
+    message(FATAL_ERROR "PreFreelib not found! Please build the main project first.")
+endif()
 
-# Create utilities library for this project
+# 创建接口库（只包含apps特有的代码）
+add_library(PreFreeAppsLib "${CMAKE_CURRENT_SOURCE_DIR}/PreFreeMV_interface.cu")
+set_property(TARGET PreFreeAppsLib PROPERTY CUDA_SEPARABLE_COMPILATION ON)
+
+# 工具库
 file(GLOB UTILITIES_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../utilities/*.cpp")
 if(UTILITIES_SOURCES)
     add_library(PreFreeAppsUtilitiesLib STATIC ${UTILITIES_SOURCES})
     target_link_libraries(PreFreeAppsUtilitiesLib PRIVATE CUDA::cusparse)
-else()
-    message(WARNING "No utilities found")
 endif()
 
-# Add PageRank executable
+# PageRank可执行文件
 file(GLOB PAGERANK_FILES "test_pagerank.cpp" "PageRank.cu")
 if(PAGERANK_FILES)
     add_executable(pagerank ${PAGERANK_FILES})
     set_property(TARGET pagerank PROPERTY CUDA_SEPARABLE_COMPILATION ON)
+    
     target_include_directories(pagerank PRIVATE 
         ${CMAKE_CURRENT_SOURCE_DIR}/../include
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
     )
 
-    set(LINK_LIBRARIES PreFreeAppsLib CUDA::cusparse CUDA::cudart)
-    if(TARGET PreFreeAppsUtilitiesLib)
-        list(APPEND LINK_LIBRARIES PreFreeAppsUtilitiesLib)
-    endif()
-
-    target_link_libraries(pagerank PRIVATE ${LINK_LIBRARIES})
+    target_link_libraries(pagerank PRIVATE 
+        PreFreeAppsLib
+        ${MAIN_PREFREELIB}  # 链接主项目的库
+        CUDA::cusparse 
+        CUDA::cudart
+        $<$<TARGET_EXISTS:PreFreeAppsUtilitiesLib>:PreFreeAppsUtilitiesLib>
+    )
     
-    message(STATUS "Added PageRank executable for apps")
-else()
-    message(WARNING "No PageRank files found in apps!")
-endif() 
+    message(STATUS "Added PageRank executable")
+endif()
