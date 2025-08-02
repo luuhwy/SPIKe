@@ -441,7 +441,11 @@ bool verify_pagerank_sum(const valT* pagerank_scores, int num_vertices, valT tol
     valT diff = fabsf(sum - expected_sum);
 #endif
     
+#ifdef fp64
     printf("PageRank和验证: %.6f (期望: 1.0, 差异: %.2e)\n", (double)sum, (double)diff);
+#else
+    printf("PageRank和验证: %.6f (期望: 1.0, 差异: %.2e)\n", (float)sum, (float)diff);
+#endif
     
     return diff < tolerance;
 }

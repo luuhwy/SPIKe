@@ -82,7 +82,11 @@ void pagerank_cpu_reference(valT* csrVal, int* csrRowPtr, int* csrColInd,
             residual = sqrt(residual);
             
             if (residual < params.tolerance) {
+#ifdef fp64
                 printf("CPU参考实现收敛于迭代 %d，残差: %.2e\n", iter + 1, (double)residual);
+#else
+                printf("CPU参考实现收敛于迭代 %d，残差: %.2e\n", iter + 1, (float)residual);
+#endif
                 break;
             }
         }
@@ -119,8 +123,13 @@ bool verify_pagerank_accuracy(const valT* gpu_result, const valT* cpu_result,
         
         if (diff > tolerance) {
             if (error_count < 5) {  // 只显示前5个错误
+#ifdef fp64
                 printf("节点 %d: GPU=%.6f, CPU=%.6f, 差异=%.2e\n", 
                        i, (double)gpu_result[i], (double)cpu_result[i], (double)diff);
+#else
+                printf("节点 %d: GPU=%.6f, CPU=%.6f, 差异=%.2e\n", 
+                       i, (float)gpu_result[i], (float)cpu_result[i], (float)diff);
+#endif
             }
             error_count++;
         }
@@ -129,8 +138,13 @@ bool verify_pagerank_accuracy(const valT* gpu_result, const valT* cpu_result,
     avg_diff /= num_vertices;
     
     printf("验证结果:\n");
+#ifdef fp64
     printf("  最大差异: %.2e\n", (double)max_diff);
     printf("  平均差异: %.2e\n", (double)avg_diff);
+#else
+    printf("  最大差异: %.2e\n", (float)max_diff);
+    printf("  平均差异: %.2e\n", (float)avg_diff);
+#endif
     printf("  超过容差的节点数: %d / %d\n", error_count, num_vertices);
     
     bool passed = (error_count == 0 || (double)error_count / num_vertices < 0.01);
@@ -236,7 +250,7 @@ int main(int argc, char** argv) {
     
     // 验证PageRank和为1
     printf("验证PageRank分数...\n");
-    bool sum_valid = verify_pagerank_sum(gpu_result.pagerank_scores, rowA);
+    bool sum_valid = verify_pagerank_sum(gpu_result.pagerank_scores, rowA, 1e-3);
     
     // 与CPU版本对比验证（可选）
     if (verify_with_cpu && rowA <= 10000) {  // 只对小矩阵进行CPU验证
@@ -270,7 +284,13 @@ int main(int argc, char** argv) {
            ((double)(nnzA * (sizeof(valT) + sizeof(int)) + rowA * sizeof(valT) * 2) * gpu_result.iterations) / 
            (gpu_result.total_time_ms * 1e6));
     printf("收敛状态: %s (残差: %.2e)\n", 
-           gpu_result.converged ? "收敛" : "未收敛", (double)gpu_result.final_residual);
+           gpu_result.converged ? "收敛" : "未收敛", 
+#ifdef fp64
+           (double)gpu_result.final_residual
+#else
+           (float)gpu_result.final_residual
+#endif
+           );
     printf("========================================\n");
     
     // 清理内存

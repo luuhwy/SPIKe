@@ -10,9 +10,12 @@ set(CMAKE_CUDA_SEPARABLE_COMPILATION ON)
 set(CMAKE_CUDA_ARCHITECTURES "75;80;86;89;90")
 
 # 选项
-option(USE_FP64 "Enable fp64 support" ON)
+option(USE_FP64 "Enable fp64 support" OFF)
 if(USE_FP64)
+    message(STATUS "FP64 is enabled in apps")
     add_definitions(-Dfp64)
+else()
+    message(STATUS "FP64 is disabled in apps")
 endif()
 
 # 包含目录
