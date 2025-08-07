@@ -28,7 +28,7 @@ set(CMAKE_CUDA_SEPARABLE_COMPILATION ON)
 # 90: Hopper (H100)
 set(CMAKE_CUDA_ARCHITECTURES "75;80;86;89;90")
 
-option(USE_FP64 "Enable fp64 support" OFF)
+option(USE_FP64 "Enable fp64 support" ON)
 
 if(USE_FP64)
     message(STATUS "FP64 is enabled")

@@ -309,10 +309,10 @@ int main(int argc, char **argv)
     long long int data_origin1 = (nnzA + colA + rowA) * sizeof(valT) + nnzA * sizeof(int) + (rowA + 1) * sizeof(int);
     long long int data_origin2 = (nnzA + nnzA + rowA) * sizeof(valT) + nnzA * sizeof(int) + (rowA + 1) * sizeof(int);
 
-    cusparse_spmv_all(csrVal, csrRowPtr, csrColInd, X_val, cuY_val, rowA, colA, nnzA, data_origin1, data_origin2, &cu_time, &cu_gflops, &cu_bandwidth1, &cu_bandwidth2, &cu_pre);
+    // cusparse_spmv_all(csrVal, csrRowPtr, csrColInd, X_val, cuY_val, rowA, colA, nnzA, data_origin1, data_origin2, &cu_time, &cu_gflops, &cu_bandwidth1, &cu_bandwidth2, &cu_pre);
 
     double cdTime = 0, cdPre = 0;
-    preFreeSpMV(csrVal, csrRowPtr, csrColInd, X_val, Y_val, rowA, colA, nnzA, &cdTime, &cdPre);
+    lightSpMV(csrVal, csrRowPtr, csrColInd, X_val, Y_val, rowA, colA, nnzA, &cdTime, &cdPre);
     spmv_serial(csrVal, csrRowPtr, csrColInd, X_val, Y_val_s, rowA, colA, nnzA);
 
     printf("our_perf:%8.4lf ms, our_pre:%8.4lf ms\n", cdTime, cdPre);

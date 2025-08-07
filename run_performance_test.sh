@@ -1,15 +1,15 @@
 #!/bin/bash
 
-source ../../h100_env.sh 
+source ../../../h100_env.sh 
 
 cd build
 make -j
 
-CSV_FILE="../perf/flat_4_h100.csv"
+CSV_FILE="../perf/light_h100.csv"
 echo "Matrix,nnzs,our_perf,cusparse_perf,our_pre,cusparse_pre" > "$CSV_FILE"
 
 MTX_FILES=""
-for dir in ../data/mtx/*/; do
+for dir in ../../../preFree/data/mtx/*/; do
     if [ -d "$dir" ]; then
         folder_name=$(basename "$dir")
         mtx_file="$dir$folder_name.mtx"
