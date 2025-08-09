@@ -5,7 +5,7 @@ source ../../h100_env.sh
 cd build
 make -j
 
-CSV_FILE="../h100_perf/core_h100_3.csv"
+CSV_FILE="../h100_perf/core_prefree3_h100.csv"
 echo "Matrix,rows,cols,nnzs,our_perf,cusparse_perf,our_pre,cusparse_pre" > "$CSV_FILE"
 
 MATRIX_LIST=(
