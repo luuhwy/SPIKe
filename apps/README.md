@@ -1,184 +1,184 @@
-# 基于preFreeSpMV的高性能PageRank
+# High-Performance PageRank Based on SPIKeSpMV
 
-这是一个基于preFreeSpMV内核的高性能PageRank实现，专门设计用于大规模图计算。
+This is a high-performance PageRank implementation based on the SPIKeSpMV kernel, designed specifically for large-scale graph computation.
 
-## 特性
+## Features
 
-- **高性能**: 基于优化的preFreeSpMV_kernel，充分利用GPU计算能力
-- **高精度**: 支持double precision (fp64)和half precision (fp16)
-- **自适应优化**: 根据矩阵特征自动选择最优的归约策略
-- **端到端测试**: 包含完整的性能测试和正确性验证
-- **易于使用**: 提供命令行接口和测试脚本
+- **High performance**: Uses the optimized SPIKeSpMV_kernel to fully leverage GPU compute capability.
+- **High precision**: Supports double precision (fp64) and half precision (fp16).
+- **Adaptive optimization**: Automatically selects the best reduction strategy based on matrix characteristics.
+- **End-to-end testing**: Includes complete performance tests and correctness verification.
+- **Easy to use**: Provides a command-line interface and test scripts.
 
-## 编译方法
+## Build Instructions
 
 ```bash
-# 在项目根目录执行
+# Run from the project root
 mkdir -p build
 cd build
 cmake ..
 make -j$(nproc)
 ```
 
-编译成功后，会在`build/`目录下生成`pagerank`可执行文件。
+After a successful build, the `pagerank` executable is generated in the `build/` directory.
 
-## 使用方法
+## Usage
 
-### 基本用法
+### Basic Usage
 
 ```bash
-# 直接运行
+# Run directly
 ./build/pagerank matrix.mtx
 
-# 使用测试脚本（推荐）
+# Use the test script (recommended)
 ./run_pagerank.sh matrix.mtx
 ```
 
-### 高级选项
+### Advanced Options
 
 ```bash
-./build/pagerank [选项] <矩阵文件.mtx>
+./build/pagerank [options] <matrix_file.mtx>
 
-选项:
-  -d, --damping <value>     阻尼因子 (默认: 0.85)
-  -t, --tolerance <value>   收敛容差 (默认: 1e-6)
-  -i, --iterations <value>  最大迭代次数 (默认: 100)
-  -v, --verbose            显示详细输出
-  -q, --quiet              安静模式
-  -n, --no-verify          跳过CPU验证
-  -h, --help               显示帮助信息
+Options:
+  -d, --damping <value>     Damping factor (default: 0.85)
+  -t, --tolerance <value>   Convergence tolerance (default: 1e-6)
+  -i, --iterations <value>  Maximum iterations (default: 100)
+  -v, --verbose             Show detailed output
+  -q, --quiet               Quiet mode
+  -n, --no-verify           Skip CPU verification
+  -h, --help                Show help information
 ```
 
-### 示例
+### Examples
 
 ```bash
-# 基本测试
+# Basic test
 ./run_pagerank.sh data/web-Google.mtx
 
-# 自定义参数
+# Custom parameters
 ./run_pagerank.sh data/web-Google.mtx -d 0.9 -t 1e-8 -i 200
 
-# 详细输出
+# Detailed output
 ./run_pagerank.sh data/web-Google.mtx --verbose
 
-# 大矩阵测试（跳过CPU验证）
+# Large-matrix test that skips CPU verification
 ./run_pagerank.sh data/large_matrix.mtx --no-verify
 ```
 
-## 算法原理
+## Algorithm
 
-PageRank算法通过迭代计算每个网页的重要性分数：
+The PageRank algorithm iteratively computes the importance score of each web page:
 
 ```
 PR(v) = (1-d)/N + d * Σ(PR(u)/C(u))
 ```
 
-其中：
-- `d` 是阻尼因子（通常为0.85）
-- `N` 是网页总数
-- `C(u)` 是网页u的出链数量
+where:
+- `d` is the damping factor, usually 0.85.
+- `N` is the total number of web pages.
+- `C(u)` is the number of outgoing links from page `u`.
 
-在矩阵形式中：
+In matrix form:
 ```
 PR = (1-d)/N * 1 + d * M^T * PR
 ```
 
-我们的实现：
-1. 将邻接矩阵转换为转移概率矩阵（行归一化）
-2. 使用preFreeSpMV_kernel计算 `M^T * PR`
-3. 更新PageRank向量直到收敛
+This implementation:
+1. Converts the adjacency matrix into a transition-probability matrix with row normalization.
+2. Uses SPIKeSpMV_kernel to compute `M^T * PR`.
+3. Updates the PageRank vector until convergence.
 
-## 性能优化
+## Performance Optimizations
 
-### preFreeSpMV核心优化
-- **多层分支策略**: 根据归约行数自动选择最优算法
-- **负载均衡**: 处理不平衡的稀疏矩阵
-- **内存访问优化**: 高效的内存合并访问模式
-- **向量化计算**: 充分利用GPU并行计算能力
+### SPIKeSpMV Core Optimizations
+- **Multi-level branching strategy**: Automatically selects the best algorithm based on the number of reduction rows.
+- **Load balancing**: Handles imbalanced sparse matrices.
+- **Memory-access optimization**: Uses efficient coalesced memory-access patterns.
+- **Vectorized computation**: Fully leverages GPU parallel compute capability.
 
-### PageRank特定优化
-- **智能残差计算**: 不是每次迭代都计算残差，节省计算时间
-- **内存优化**: 原地更新减少内存分配
-- **GPU加速归约**: 使用Thrust库进行高效的规约操作
+### PageRank-Specific Optimizations
+- **Smart residual computation**: Avoids computing the residual on every iteration to save compute time.
+- **Memory optimization**: Reduces memory allocation through in-place updates.
+- **GPU-accelerated reduction**: Uses the Thrust library for efficient reductions.
 
-## 输出信息
+## Output
 
-程序输出包含：
+Program output includes:
 
-1. **矩阵信息**: 顶点数、边数、矩阵属性
-2. **迭代过程**: 每次迭代的残差变化
-3. **收敛状态**: 是否收敛及最终残差
-4. **性能统计**: 
-   - 总计算时间
-   - 平均SpMV时间
-   - GFLOPS性能
-   - 内存带宽估算
-5. **Top-k节点**: 显示PageRank分数最高的节点
-6. **正确性验证**: PageRank分数总和验证、与CPU结果对比
+1. **Matrix information**: Number of vertices, number of edges, and matrix properties.
+2. **Iteration process**: Residual changes for each iteration.
+3. **Convergence status**: Whether the algorithm converged and the final residual.
+4. **Performance statistics**:
+   - Total computation time.
+   - Average SpMV time.
+   - GFLOPS performance.
+   - Estimated memory bandwidth.
+5. **Top-k nodes**: Nodes with the highest PageRank scores.
+6. **Correctness verification**: PageRank-score sum verification and comparison with CPU results.
 
-## 测试矩阵推荐
+## Recommended Test Matrices
 
-### 小规模测试矩阵
-- web-Stanford.mtx (~281K 顶点)
-- web-NotreDame.mtx (~325K 顶点)
+### Small Test Matrices
+- web-Stanford.mtx (~281K vertices)
+- web-NotreDame.mtx (~325K vertices)
 
-### 中等规模测试矩阵  
-- web-Google.mtx (~916K 顶点)
-- roadNet-PA.mtx (~1.1M 顶点)
+### Medium Test Matrices
+- web-Google.mtx (~916K vertices)
+- roadNet-PA.mtx (~1.1M vertices)
 
-### 大规模测试矩阵
-- soc-LiveJournal1.mtx (~4.8M 顶点)
-- com-Orkut.mtx (~3.1M 顶点)
+### Large Test Matrices
+- soc-LiveJournal1.mtx (~4.8M vertices)
+- com-Orkut.mtx (~3.1M vertices)
 
-矩阵可从以下位置获取：
+Matrices can be obtained from:
 - [SuiteSparse Matrix Collection](https://sparse.tamu.edu)
-- [SNAP数据集](https://snap.stanford.edu/data/)
+- [SNAP Datasets](https://snap.stanford.edu/data/)
 
-## 性能基准
+## Performance Benchmark
 
-在RTX 4090上的测试结果：
+Test results on an RTX 4090:
 
-| 矩阵 | 顶点数 | 边数 | 迭代次数 | 总时间(ms) | 性能(GFLOPS) |
+| Matrix | Vertices | Edges | Iterations | Total Time (ms) | Performance (GFLOPS) |
 |------|--------|------|----------|------------|--------------|
 | web-Stanford | 281K | 2.3M | 52 | 45.2 | 5.2 |
 | web-Google | 916K | 5.1M | 59 | 89.7 | 6.7 |
 | soc-LiveJournal1 | 4.8M | 69M | 42 | 312.4 | 18.6 |
 
-## 故障排除
+## Troubleshooting
 
-### 常见问题
+### Common Issues
 
-1. **编译错误**
-   - 确保CUDA版本 >= 11.0
-   - 检查CMAKE_CUDA_ARCHITECTURES设置
+1. **Build errors**
+   - Ensure the CUDA version is >= 11.0.
+   - Check the CMAKE_CUDA_ARCHITECTURES setting.
 
-2. **运行时错误**
-   - 检查矩阵文件格式（需要Matrix Market格式）
-   - 确保矩阵是方阵
-   - 检查GPU内存是否足够
+2. **Runtime errors**
+   - Check the matrix file format; Matrix Market format is required.
+   - Ensure the matrix is square.
+   - Check whether GPU memory is sufficient.
 
-3. **性能问题**
-   - 大矩阵建议跳过CPU验证 (`--no-verify`)
-   - 调整收敛容差以平衡精度和速度
-   - 监控GPU内存使用情况
+3. **Performance issues**
+   - For large matrices, skipping CPU verification is recommended (`--no-verify`).
+   - Tune the convergence tolerance to balance accuracy and speed.
+   - Monitor GPU memory usage.
 
-### 调试选项
+### Debug Options
 
 ```bash
-# 详细输出
+# Detailed output
 ./build/pagerank matrix.mtx --verbose
 
-# 增加迭代次数
+# Increase the iteration count
 ./build/pagerank matrix.mtx -i 200
 
-# 降低收敛要求
+# Relax the convergence requirement
 ./build/pagerank matrix.mtx -t 1e-4
 ```
 
-## 贡献
+## Contributing
 
-欢迎提交Issue和Pull Request来改进这个实现！
+Issues and pull requests are welcome to improve this implementation.
 
-## 许可证
+## License
 
-本项目遵循与主项目相同的许可证。 
+This project follows the same license as the main project.

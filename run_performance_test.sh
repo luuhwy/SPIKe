@@ -9,7 +9,7 @@ CSV_FILE="../perf/light_h100.csv"
 echo "Matrix,nnzs,our_perf,cusparse_perf,our_pre,cusparse_pre" > "$CSV_FILE"
 
 MTX_FILES=""
-for dir in ../../../preFree/data/mtx/*/; do
+for dir in ../../../SPIKe/data/mtx/*/; do
     if [ -d "$dir" ]; then
         folder_name=$(basename "$dir")
         mtx_file="$dir$folder_name.mtx"
@@ -29,29 +29,29 @@ for mtx_file in $MTX_FILES; do
     
     output=$(yhrun -G 1 -p h100x ./cuda_perftest "$mtx_file" 2>&1)
     
-    # 解析 nnzs 值（无论运行成功失败都尝试解析）
+    # Parse the nnzs value regardless of whether the run succeeds
     nnzs=$(echo "$output" | grep "nnzs:" | sed 's/.*nnzs: *\([0-9]*\).*/\1/')
     
     if [ $? -eq 0 ]; then
-        # 运行成功，尝试解析性能数据
+        # Run succeeded; try to parse performance data
         our_perf=$(echo "$output" | grep "our_perf:" | sed 's/.*our_perf: *\([0-9.]*\) *ms.*/\1/')
         our_pre=$(echo "$output" | grep "our_perf:" | sed 's/.*our_pre: *\([0-9.]*\) *ms.*/\1/')
         cusparse_perf=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_perf: *\([0-9.]*\) *ms.*/\1/')
         cusparse_pre=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_pre: *\([0-9.]*\) *ms.*/\1/')
         
         if [[ -n "$our_perf" && -n "$cusparse_perf" && -n "$our_pre" && -n "$cusparse_pre" ]]; then
-            # 所有数据解析成功
+            # All data was parsed successfully
             echo "$matrix_name,$nnzs,$our_perf,$cusparse_perf,$our_pre,$cusparse_pre" >> "$CSV_FILE"
             sync
             echo "  Done"
         else
-            # 解析失败，使用 OOM 标记
+            # Parsing failed; mark the entry as OOM
             echo "$matrix_name,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
             sync
             echo "  Parse failed - recorded as OOM"
         fi
     else
-        # 运行失败，使用 OOM 标记
+        # Run failed; mark the entry as OOM
         echo "$matrix_name,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
         sync
         echo "  Run failed - recorded as OOM"

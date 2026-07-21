@@ -124,7 +124,7 @@ red_row_vector(const int tid_in_block, const int block_id,
   }
 }
 
-// 修改后的函数：接受预计算的最长行信息，避免重复计算
+// Modified function: accept precomputed longest-row information to avoid repeated work
 template <int TILE_NNZ, int BLOCK_SIZE>
 __device__ __forceinline__ void
 red_row_long_short_specialized(
@@ -135,27 +135,27 @@ red_row_long_short_specialized(
 {
   // const int tile_end_nnz = tile_start_nnz + TILE_NNZ;
   // ====================================================================================
-  // 阶段 0: 共享内存声明
+  // Stage 0: shared-memory declarations
   // ====================================================================================
-  // s_final_sums: 存储所有行的最终计算结果
+  // s_final_sums stores the final results for all rows
   __shared__ valT s_final_sums[32];
-  // s_warp_sums: 用于长行处理时，存储每个warp的规约结果
+  // s_warp_sums stores each warp's reduction result when processing long rows
   __shared__ valT s_warp_sums[BLOCK_SIZE / 32];
 
-  // 初始化共享内存
+  // Initialize shared memory
   if (tid_in_block < 32)
   {
     s_final_sums[tid_in_block] = 0.0f;
   }
 
-  __syncthreads(); // 同步点1: 确保初始化完成
+  __syncthreads(); // Synchronization point 1: ensure initialization is complete
 
   // ====================================================================================
-  // 阶段 2: 非对称团队并行执行（不需要重新检测，直接使用传入的信息）
+  // Stage 2: asymmetric team-parallel execution using the supplied information directly
   // ====================================================================================
 
   // ------------------------------------
-  //  团队A: 长行突击队 (Long Row Assault Team)
+  //  Team A: Long Row Assault Team
   // ------------------------------------
   if (tid_in_block < LONG_ROW_THREADS)
   {
@@ -174,14 +174,14 @@ red_row_long_short_specialized(
         thread_sum += smem[i];
       }
 
-      // --- 优化点 2: 高效的Warp + 共享内存规约 ---
-      // 步骤 1: Warp内部规约
+      // --- Optimization 2: efficient warp + shared-memory reduction ---
+      // Step 1: intra-warp reduction
       for (int offset = 16; offset > 0; offset >>= 1)
       {
         thread_sum += __shfl_down_sync(0xFFFFFFFF, thread_sum, offset);
       }
 
-      // 步骤 2: 每个Warp的0号线程将结果写入共享内存
+      // Step 2: lane 0 of each warp writes the result to shared memory
       const int warp_id = tid_in_block >> 5;
       const int lane_id = tid_in_block & 31;
       if (lane_id == 0)
@@ -191,7 +191,7 @@ red_row_long_short_specialized(
     }
   }
   // ------------------------------------
-  //  团队B: 短行清理队 (Short Row Cleanup Crew)
+  //  Team B: Short Row Cleanup Crew
   // ------------------------------------
   else
   {
@@ -210,8 +210,8 @@ red_row_long_short_specialized(
       const int len = reduce_end_idx - reduce_start_idx;
       valT sum = 0;
 
-      // --- 优化点 1: 对超短行进行完全循环展开 ---
-      // 直接处理最常见的几种情况，避免循环开销
+      // --- Optimization 1: fully unroll ultra-short rows ---
+      // Handle the most common cases directly to avoid loop overhead
       switch (len)
       {
       case 1:
@@ -227,8 +227,8 @@ red_row_long_short_specialized(
         sum = smem[reduce_start_idx] + smem[reduce_start_idx + 1] + smem[reduce_start_idx + 2] + smem[reduce_start_idx + 3];
         break;
       case 0:
-        break; // 长度为0，sum保持0
-      default: // 对于意外的长一些的"短行"，保留循环作为备用
+        break; // Length is 0, so sum remains 0
+      default: // Keep the loop as a fallback for unexpectedly longer "short rows"
         for (int k = reduce_start_idx; k < reduce_end_idx; k++)
         {
           sum += smem[k];
@@ -239,13 +239,13 @@ red_row_long_short_specialized(
     }
   }
 
-  __syncthreads(); // 同步点2: 确保长行各Warp规约、短行计算全部完成
+  __syncthreads(); // Synchronization point 2: ensure long-row warp reductions and short-row computations are complete
 
   // ====================================================================================
-  // 阶段 3: 最终聚合与写回
+  // Stage 3: final aggregation and write-back
   // ====================================================================================
-  // --- 优化点 2 (续): 长行最终规约 ---
-  // 由第一个Warp聚合所有Warp的结果
+  // --- Optimization 2 (continued): final long-row reduction ---
+  // The first warp aggregates the results from all warps
   if (tid_in_block < 32 && long_row_local_idx != -1)
   {
     const int num_warps = LONG_ROW_THREADS >> 5;
@@ -262,9 +262,9 @@ red_row_long_short_specialized(
     }
   }
 
-  __syncthreads(); // 同步点3: 确保长行结果已写入s_final_sums
+  __syncthreads(); // Synchronization point 3: ensure the long-row result has been written to s_final_sums
 
-  // 使用前 n_reduce_rows_num 个线程并行写回所有结果 (逻辑不变)
+  // Use the first n_reduce_rows_num threads to write all results back in parallel (logic unchanged)
   if (tid_in_block < n_reduce_rows_num)
   {
     const valT final_sum = s_final_sums[tid_in_block];
@@ -272,7 +272,7 @@ red_row_long_short_specialized(
       return;
 
     const int final_row_id = tileStartRow + tid_in_block;
-    // 边界行使用原子加，内部行直接写
+    // Use atomic adds for boundary rows and direct writes for interior rows
     if (final_row_id == tileStartRow || final_row_id == tileEndRow - 1)
     {
       atomicAdd(y + final_row_id, final_sum);
@@ -284,7 +284,7 @@ red_row_long_short_specialized(
   }
 }
 
-// 修改后的函数：优化冗余计算，同时返回决策和最长行信息
+// Modified function: reduce redundant computation while returning the decision and longest-row information
 template <int TILE_NNZ>
 __device__ __forceinline__ void
 is_imbalanced_warp(const int tileStartRow, const int n_reduce_rows_num,
@@ -335,7 +335,7 @@ __device__ __forceinline__ void
 dispatch_reduction_strategy(
     bool use_uneven, int n_reduce_rows_num,
     int tid_in_block, int block_id, int tileStartRow, int tileEndRow, const int tile_start_nnz,
-    int max_len, int max_idx, // 新增：接收预计算的长行信息
+    int max_len, int max_idx, // New: receive precomputed long-row information
     const int *__restrict__ d_ptr, const valT *__restrict__ smem, valT *__restrict__ y)
 {
   if (use_uneven)
@@ -343,7 +343,7 @@ dispatch_reduction_strategy(
     /*
     float dominance_ratio = (float)max_len / (float)TILE_NNZ;
     int dynamic_long_threads = (int)(dominance_ratio * BLOCK_SIZE);
-    // 向上取整到最近的32的倍数，但不超过BLOCK_SIZE-32（留一些线程给短行）
+    // Round up to the nearest multiple of 32, but cap at BLOCK_SIZE - 32 to leave some threads for short rows
     dynamic_long_threads = ((dynamic_long_threads + 31) / 32) * 32;
     dynamic_long_threads = min(dynamic_long_threads, BLOCK_SIZE - 32);
     // dynamic_long_threads = max(dynamic_long_threads, 32);
@@ -374,7 +374,7 @@ calculate_vector_size(int n_reduce_rows_num)
 }
 
 template <int P_NNZ, int BLOCK_SIZE>
-__global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
+__global__ void SPIKeSpMV_kernel(valT *__restrict__ d_val,
                                    int *__restrict__ d_ptr,
                                    int *__restrict__ d_cols,
                                    int rowA,
@@ -545,7 +545,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   // === AUTO-TUNING REDUCTION STAGE END ===
 }
 
-void preFreeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
+void SPIKeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
                  valT *X_val, valT *Y_val, int rowA, int colA, int nnzA,
                  double *cdTime, double *cdPre)
 {
@@ -616,18 +616,18 @@ void preFreeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
 
   for (int i = 0; i < warm_iter; ++i)
   {
-    preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
+    SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
   }
   cudaDeviceSynchronize();
   timer.start();
   for (int i = 0; i < test_iter; ++i)
   {
-    preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
+    SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
   }
   float total_loop_time_ms = timer.stop();
 
   cudaMemset(d_vecY_accu, 0.0, sizeof(valT) * rowA);
-  preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_accu, start_row_accu);
+  SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_accu, start_row_accu);
 
   cudaDeviceSynchronize();
   CUDA_CHECK_ERROR(cudaGetLastError());

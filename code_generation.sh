@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# PreFree SpMV One-Click Auto-tuning Script (Fixed Version)
+# SPIKe SpMV One-Click Auto-tuning Script (Fixed Version)
 
 echo "================================================"
-echo "PreFree SpMV Auto-tuning and Code Generation"
+echo "SPIKe SpMV Auto-tuning and Code Generation"
 echo "================================================"
 
 # Check if Python 3 is available
@@ -48,8 +48,8 @@ if [ ! -f "$PROJECT_ROOT/scripts/config.yaml" ]; then
     MISSING_FILES="$MISSING_FILES\n  - scripts/config.yaml"
 fi
 
-if [ ! -f "$PROJECT_ROOT/scripts/templates/preFreeSpMV_template.cu.j2" ]; then
-    MISSING_FILES="$MISSING_FILES\n  - scripts/templates/preFreeSpMV_template.cu.j2"
+if [ ! -f "$PROJECT_ROOT/scripts/templates/SPIKeSpMV_template.cu.j2" ]; then
+    MISSING_FILES="$MISSING_FILES\n  - scripts/templates/SPIKeSpMV_template.cu.j2"
 fi
 
 if [ ! -z "$MISSING_FILES" ]; then
@@ -60,7 +60,7 @@ if [ ! -z "$MISSING_FILES" ]; then
     echo "Please ensure all files are in their correct locations:"
     echo "  $PROJECT_ROOT/scripts/profile_and_generate.py"
     echo "  $PROJECT_ROOT/scripts/config.yaml"
-    echo "  $PROJECT_ROOT/scripts/templates/preFreeSpMV_template.cu.j2"
+    echo "  $PROJECT_ROOT/scripts/templates/SPIKeSpMV_template.cu.j2"
     exit 1
 fi
 
@@ -90,7 +90,7 @@ if [ $? -eq 0 ]; then
     echo "  ./cuda_perftest <path_to_matrix.mtx>"
     echo ""
     echo "The optimized code has been generated at:"
-    echo "  $PROJECT_ROOT/src/spmv_kernel/preFreeSpMV_gen.cu"
+    echo "  $PROJECT_ROOT/src/spmv_kernel/SPIKeSpMV_gen.cu"
     echo ""
     echo "Profiling results saved at:"
     echo "  $PROJECT_ROOT/scripts/profiling_results.json"

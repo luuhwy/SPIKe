@@ -1,12 +1,12 @@
 #include "common.h"
 /*
-如果重排行，似乎也没用；因为是以512为粒度
+Reordering rows does not seem useful, because the granularity is 512
 
-一旦512定了，这个稀疏矩阵中所有tile情况就定了
+Once 512 is fixed, all tile cases in this sparse matrix are fixed
 
-情况：128-512行; 64-128; 32-64
+Cases: 128-512 rows; 64-128; 32-64
 
-tile内: bucket
+Inside a tile: bucket
 if: LUT
 */
 

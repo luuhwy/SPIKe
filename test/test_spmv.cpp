@@ -1,4 +1,4 @@
-#include "PreFree.h"
+#include "SPIKe.h"
 #include "mmio.h"
 
 void spmv_serial(valT *csrVal, int *csrRowPtr, int *csrColInd,
@@ -163,7 +163,7 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
     valT alpha = (valT)1.0;
     valT beta = (valT)0.0;
 
-    // --- 1. 初始化 cuSPARSE 和分配设备内存 ---
+    // --- 1. Initialize cuSPARSE and allocate device memory ---
     cusparseHandle_t handle = NULL;
     CHECK_CUSPARSE(cusparseCreate(&handle));
 
@@ -173,24 +173,24 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
     CHECK_CUDA(cudaMalloc((void **)&dX, sizeof(valT) * colA));
     CHECK_CUDA(cudaMalloc((void **)&dY, sizeof(valT) * rowA));
 
-    // --- 2. 将数据从主机拷贝到设备 ---
+    // --- 2. Copy data from host to device ---
     CHECK_CUDA(cudaMemcpy(dA_val, cu_ValA, sizeof(valT) * nnzA, cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemcpy(dA_cid, cu_ColIdxA, sizeof(int) * nnzA, cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemcpy(dA_rpt, cu_RowPtrA, sizeof(int) * (rowA + 1), cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemcpy(dX, cu_ValX, sizeof(valT) * colA, cudaMemcpyHostToDevice));
-    CHECK_CUDA(cudaMemset(dY, 0, sizeof(valT) * rowA)); // 使用 0 而非 0.0 更通用
+    CHECK_CUDA(cudaMemset(dY, 0, sizeof(valT) * rowA)); // Using 0 instead of 0.0 is more general
 
-    // --- 3. 创建 cuSPARSE 描述符 ---
+    // --- 3. Create cuSPARSE descriptors ---
 
     cusparseDnVecDescr_t vecX, vecY;
 
-    // 创建稀疏矩阵描述符 (CSR格式)
+    // Create the sparse matrix descriptor in CSR format
 
-    // 创建稠密向量描述符
+    // Create dense vector descriptors
     CHECK_CUSPARSE(cusparseCreateDnVec(&vecX, colA, dX, VAL_CUDA_R_TYPE));
     CHECK_CUSPARSE(cusparseCreateDnVec(&vecY, rowA, dY, VAL_CUDA_R_TYPE));
 
-    // --- 4. 预处理阶段 ---
+    // --- 4. Preprocessing stage ---
     void *dBuffer = NULL;
     size_t bufferSize = 0;
     cusparseSpMatDescr_t matA;
@@ -198,16 +198,16 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
                                      CUSPARSE_INDEX_32I, CUSPARSE_INDEX_32I,
                                      CUSPARSE_INDEX_BASE_ZERO, VAL_CUDA_R_TYPE));
 
-    // 4.1 获取预处理所需的缓冲区大小
+    // 4.1 Get the buffer size required for preprocessing
     CHECK_CUSPARSE(cusparseSpMV_bufferSize(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
                                            &alpha, matA, vecX, &beta, vecY, BUF_CUDA_R_TYPE,
                                            CUSPARSE_SPMV_ALG_DEFAULT, &bufferSize));
 
-    // 4.2 分配缓冲区
+    // 4.2 Allocate the buffer
     CHECK_CUDA(cudaMalloc(&dBuffer, bufferSize));
 
-    // 4.3 执行预处理 (这是您想测试的关键函数)
-    timer.start(); // 开始计时预处理时间
+    // 4.3 Run preprocessing, which is the key function to test
+    timer.start(); // Start timing the preprocessing phase
 
     for (int i = 0; i < 4000; ++i)
     {
@@ -216,14 +216,14 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
                                                CUSPARSE_SPMV_ALG_DEFAULT, dBuffer));
     }
     float pre_total_time_ms = timer.stop();
-    CHECK_CUDA(cudaDeviceSynchronize()); // 确保预处理完成
+    CHECK_CUDA(cudaDeviceSynchronize()); // Ensure preprocessing is complete
     *cu_pre = (double)pre_total_time_ms / 4000;
 
-    // --- 5. 执行阶段 ---
+    // --- 5. Execution stage ---
     int warm_iter = 200;
     int test_iter = 4000;
 
-    // 5.1 预热，确保 GPU 达到稳定频率
+    // 5.1 Warm up to ensure the GPU reaches a stable frequency
     for (int i = 0; i < warm_iter; ++i)
     {
         CHECK_CUSPARSE(cusparseSpMV(handle, CUSPARSE_OPERATION_NON_TRANSPOSE,
@@ -232,7 +232,7 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
     }
     CHECK_CUDA(cudaDeviceSynchronize());
 
-    // 5.2 计时测试
+    // 5.2 Timed test
     timer.start();
     for (int i = 0; i < test_iter; ++i)
     {
@@ -242,9 +242,9 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
     }
 
     float total_loop_time_ms = timer.stop();
-    CHECK_CUDA(cudaDeviceSynchronize()); // 等待所有 SpMV 操作完成
+    CHECK_CUDA(cudaDeviceSynchronize()); // Wait for all SpMV operations to complete
 
-    // --- 6. 获取结果并计算性能指标 ---
+    // --- 6. Retrieve results and compute performance metrics ---
     CHECK_CUDA(cudaMemcpy(cu_ValY, dY, sizeof(valT) * rowA, cudaMemcpyDeviceToHost));
 
     *cu_time = (double)total_loop_time_ms / test_iter;
@@ -252,7 +252,7 @@ void cusparse_spmv_all(valT *cu_ValA, int *cu_RowPtrA, int *cu_ColIdxA,
     *cu_bandwidth1 = (double)data_origin1 / (*cu_time * 1e6);
     *cu_bandwidth2 = (double)data_origin2 / (*cu_time * 1e6);
 
-    // --- 7. 清理资源 ---
+    // --- 7. Clean up resources ---
     CHECK_CUDA(cudaFree(dBuffer));
     CHECK_CUDA(cudaFree(dA_val));
     CHECK_CUDA(cudaFree(dA_cid));
@@ -312,7 +312,7 @@ int main(int argc, char **argv)
     cusparse_spmv_all(csrVal, csrRowPtr, csrColInd, X_val, cuY_val, rowA, colA, nnzA, data_origin1, data_origin2, &cu_time, &cu_gflops, &cu_bandwidth1, &cu_bandwidth2, &cu_pre);
 
     double cdTime = 0, cdPre = 0;
-    preFreeSpMV(csrVal, csrRowPtr, csrColInd, X_val, Y_val, rowA, colA, nnzA, &cdTime, &cdPre);
+    SPIKeSpMV(csrVal, csrRowPtr, csrColInd, X_val, Y_val, rowA, colA, nnzA, &cdTime, &cdPre);
     spmv_serial(csrVal, csrRowPtr, csrColInd, X_val, Y_val_s, rowA, colA, nnzA);
 
     printf("our_perf:%8.4lf ms, our_pre:%8.4lf ms\n", cdTime, cdPre);

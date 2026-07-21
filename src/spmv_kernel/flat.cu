@@ -2,18 +2,18 @@
 
 
 // ==========================================================================================
-// =============================   FLAT 算法 - 修正集成版   ==================================
+// =============================   FLAT Algorithm - Corrected Integration Version   ===========
 // ==========================================================================================
 //
-// 核心改动：
-// 1. 彻底移除所有内核定义中的 typename T, typename I 泛型模板。
-// 2. 所有数据类型直接使用您框架中的 valT 和 int，与 preFreeSpMV_kernel_bench 写法一致。
-// 3. 确保所有函数声明与调用处的模板参数和函数参数完全匹配。
+// Core changes:
+// 1. Completely remove the typename T and typename I generic templates from all kernel definitions
+// 2. Use valT and int from the framework directly, matching the style of SPIKeSpMV_kernel_bench
+// 3. Ensure all function declarations exactly match their template arguments and call-site parameters
 //
 
 /**
- * @brief FLAT 算法的预处理核函数 (已适配您的框架，移除泛型)。
- * @tparam BREAK_STRIDE 每个块处理的非零元素数。
+ * @brief Preprocessing kernel for the FLAT algorithm, adapted to the framework with generics removed
+ * @tparam BREAK_STRIDE Number of nonzeros processed by each block
  */
 template <int BREAK_STRIDE>
 __global__ void pre_startRowPerBlock_flat(const int *__restrict__ row_ptr, const int m, int *__restrict__ startRowPerBlock)
@@ -44,9 +44,9 @@ __global__ void pre_startRowPerBlock_flat(const int *__restrict__ row_ptr, const
 
 
 /**
- * @brief FLAT 算法的行归约设备函数 (已适配您的框架，移除泛型)。
- * @tparam NNZ_PER_BLOCK 每个块处理的非零元素数。
- * @tparam THREADS_PER_BLOCK 每个块的线程数。
+ * @brief Row-reduction device function for the FLAT algorithm, adapted to the framework with generics removed
+ * @tparam NNZ_PER_BLOCK Number of nonzeros processed by each block
+ * @tparam THREADS_PER_BLOCK Number of threads per block
  */
 template <int NNZ_PER_BLOCK, int THREADS_PER_BLOCK>
 __device__ __forceinline__ void flat_reduce_oneRow_in_thread(const int tid_in_block, const int block_id,
@@ -73,9 +73,9 @@ __device__ __forceinline__ void flat_reduce_oneRow_in_thread(const int tid_in_bl
 
 
 /**
- * @brief FLAT 算法的主SpMV计算核函数 (已适配您的框架，移除泛型)。
- * @tparam productNnzPerThread 每个线程处理的非零元素数。
- * @tparam THREADS_PER_BLOCK 每个块的线程数。
+ * @brief Main SpMV compute kernel for the FLAT algorithm, adapted to the framework with generics removed
+ * @tparam productNnzPerThread Number of nonzeros processed by each thread
+ * @tparam THREADS_PER_BLOCK Number of threads per block
  */
 template <int productNnzPerThread, int THREADS_PER_BLOCK>
 __global__ void spmv_flat_kernel(valT *__restrict__ d_val,
@@ -93,7 +93,7 @@ __global__ void spmv_flat_kernel(valT *__restrict__ d_val,
     const int lastElemId = d_ptr[rowA];
     int blockNnzStart = NNZ_PER_BLOCK * blockIdx.x;
 
-    // 1. 乘积阶段 (Product stage)
+    // 1. Product stage
     #pragma unroll
     for (int round = 0; round < productNnzPerThread; round++)
     {
@@ -103,7 +103,7 @@ __global__ void spmv_flat_kernel(valT *__restrict__ d_val,
     }
     __syncthreads();
 
-    // 2. 归约阶段 (Reduction stage)
+    // 2. Reduction stage
     const int reduceStartRowId = min(startRowPerBlock[blockIdx.x], rowA);
     int reduceEndRowId = min(startRowPerBlock[blockIdx.x + 1], rowA);
     reduceEndRowId = (reduceEndRowId == 0) ? rowA : reduceEndRowId;
@@ -112,7 +112,7 @@ __global__ void spmv_flat_kernel(valT *__restrict__ d_val,
         reduceEndRowId = min(reduceEndRowId + 1, rowA);
     }
     
-    // 调用适配后的归约设备函数
+    // Call the adapted reduction device function
     flat_reduce_oneRow_in_thread<NNZ_PER_BLOCK, THREADS_PER_BLOCK>(tid_in_block, blockIdx.x,
                                                                    reduceStartRowId, reduceEndRowId,
                                                                    d_ptr, middle_s, d_y);
@@ -120,7 +120,7 @@ __global__ void spmv_flat_kernel(valT *__restrict__ d_val,
 
 
 /**
- * @brief FLAT SpMV算法的基准测试主函数，严格按照您的框架进行集成。
+ * @brief Benchmark driver for the FLAT SpMV algorithm, integrated strictly with the framework
  */
 void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
               valT *X_val, valT *Y_val, int rowA, int colA, int nnzA,
@@ -130,7 +130,7 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     valT *d_vecY_accu, *d_vecY_perf, *d_vecX, *d_val;
     int *d_indices, *d_ptr;
 
-    // 1. 内存分配与数据传输 (与您的框架完全一致)
+    // 1. Memory allocation and data transfer, matching the framework exactly
     cudaMalloc(&d_vecY_accu, sizeof(valT) * rowA);
     cudaMalloc(&d_vecY_perf, sizeof(valT) * rowA);
     cudaMalloc(&d_vecX, sizeof(valT) * colA);
@@ -143,7 +143,7 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     cudaMemcpy(d_ptr, csrRowPtr, sizeof(int) * (rowA + 1), cudaMemcpyHostToDevice);
     cudaMemcpy(d_vecX, X_val, sizeof(valT) * colA, cudaMemcpyHostToDevice);
 
-    // 2. 配置核函数启动参数 (与您的框架逻辑一致)
+    // 2. Configure kernel launch parameters, matching the framework logic
     const int THREADS_PER_BLOCK = 128;
     const int productNnzPerThread = 4;
     const int productNnzPerBlock = THREADS_PER_BLOCK * productNnzPerThread;
@@ -154,7 +154,7 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     cudaMalloc(&startRowPerBlock_accu, sizeof(int) * startRowPerBlock_len);
     cudaMalloc(&startRowPerBlock_perf, sizeof(int) * startRowPerBlock_len);
 
-    // 3. 预处理阶段 (调用适配后的 pre_startRowPerBlock_flat)
+    // 3. Preprocessing stage: call the adapted pre_startRowPerBlock_flat
     dim3 pre_grid(divup<uint32_t>(rowA + 1, 256), 1, 1);
     dim3 pre_block(256, 1, 1);
     
@@ -162,7 +162,7 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     pre_startRowPerBlock_flat<productNnzPerBlock><<<pre_grid, pre_block>>>(d_ptr, rowA, startRowPerBlock_accu);
     cudaDeviceSynchronize();
 
-    // 预热和计时
+    // Warm-up and timing
     int warm_iter = 200;
     int test_iter = 4000;
     cudaMemset(startRowPerBlock_perf, 0, sizeof(int) * startRowPerBlock_len);
@@ -181,18 +181,18 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     *cdPre = (double)pre_total_time_ms / test_iter;
     CUDA_CHECK_ERROR(cudaGetLastError());
     
-    // 4. 主SpMV计算阶段 (调用适配后的 spmv_flat_kernel)
+    // 4. Main SpMV compute stage: call the adapted spmv_flat_kernel
     const int sharedMemSize = productNnzPerBlock * sizeof(valT);
     cudaMemset(d_vecY_perf, 0.0, sizeof(valT) * rowA);
     
-    // 预热
+    // Warm up
     for (int i = 0; i < warm_iter; ++i)
     {
         spmv_flat_kernel<productNnzPerThread, THREADS_PER_BLOCK><<<(WORK_BLOCKS), (THREADS_PER_BLOCK), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, startRowPerBlock_accu);
     }
     cudaDeviceSynchronize();
     
-    // 计时
+    // Time the run
     timer.start();
     for (int i = 0; i < test_iter; ++i)
     {
@@ -201,7 +201,7 @@ void flatSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     float total_loop_time_ms = timer.stop();
     *cdTime = (double)total_loop_time_ms / test_iter;
     
-    // 5. 获取结果并清理 (与您的框架完全一致)
+    // 5. Retrieve results and clean up, matching the framework exactly
     cudaMemset(d_vecY_accu, 0.0, sizeof(valT) * rowA);
     spmv_flat_kernel<productNnzPerThread, THREADS_PER_BLOCK><<<(WORK_BLOCKS), (THREADS_PER_BLOCK), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_accu, startRowPerBlock_accu);
     cudaDeviceSynchronize();

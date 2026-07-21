@@ -1,4 +1,4 @@
-#include "PreFree.h"
+#include "SPIKe.h"
 #include "mmio.h"
 #include <fstream>
 #include <cmath>
@@ -19,13 +19,13 @@ struct TileStatistics {
     int end_row;
 };
 
-// 从文件路径提取矩阵名称（不包含路径和扩展名）
+// Extract the matrix name from a file path without the path or extension
 std::string extractMatrixName(const std::string& filepath) {
-    // 找到最后一个'/'或'\'的位置
+    // Find the position of the last '/' or '\'
     size_t last_slash = filepath.find_last_of("/\\");
     std::string filename = (last_slash == std::string::npos) ? filepath : filepath.substr(last_slash + 1);
     
-    // 移除扩展名
+    // Remove the extension
     size_t last_dot = filename.find_last_of(".");
     if (last_dot != std::string::npos) {
         filename = filename.substr(0, last_dot);
@@ -34,7 +34,7 @@ std::string extractMatrixName(const std::string& filepath) {
     return filename;
 }
 
-// 计算tile的统计信息
+// Compute tile statistics
 TileStatistics calculateTileStatistics(int tile_id, int start_row, int end_row, 
                                      const int* csrRowPtr, int productNnzPerBlock) {
     TileStatistics stats;
@@ -51,11 +51,11 @@ TileStatistics calculateTileStatistics(int tile_id, int start_row, int end_row,
         return stats;
     }
     
-    // 计算tile的非零元素范围
+    // Compute the nonzero range of the tile
     int tile_nnz_start = tile_id * productNnzPerBlock;
     int tile_nnz_end = (tile_id + 1) * productNnzPerBlock;
     
-    // 计算每行在tile内部的长度
+    // Compute the length of each row inside the tile
     std::vector<int> row_lengths_in_tile(stats.n_reduce_rows_num);
     int total_length = 0;
     
@@ -64,7 +64,7 @@ TileStatistics calculateTileStatistics(int tile_id, int start_row, int end_row,
         int row_global_start = csrRowPtr[row_idx];
         int row_global_end = csrRowPtr[row_idx + 1];
         
-        // 计算该行在当前tile范围内的非零元个数
+        // Compute the number of nonzeros for this row within the current tile range
         int row_start_in_tile = std::max(row_global_start, tile_nnz_start);
         int row_end_in_tile = std::min(row_global_end, tile_nnz_end);
         
@@ -73,20 +73,20 @@ TileStatistics calculateTileStatistics(int tile_id, int start_row, int end_row,
         total_length += row_length_in_tile;
     }
     
-    // 计算最大、最小和平均长度
+    // Compute the maximum, minimum, and average lengths
     stats.max_row_length = *std::max_element(row_lengths_in_tile.begin(), row_lengths_in_tile.end());
     stats.min_row_length = *std::min_element(row_lengths_in_tile.begin(), row_lengths_in_tile.end());
     
-    // 计算行长度比值 (避免除零)
+    // Compute the row-length ratio while avoiding division by zero
     if (stats.min_row_length > 0) {
         stats.row_length_ratio = static_cast<double>(stats.max_row_length) / stats.min_row_length;
     } else {
-        stats.row_length_ratio = 0.0;  // 如果min_row_length为0，设置比值为0
+        stats.row_length_ratio = 0.0;  // If min_row_length is 0, set the ratio to 0
     }
     
     stats.avg_row_length = static_cast<double>(total_length) / stats.n_reduce_rows_num;
     
-    // 计算方差
+    // Compute variance
     double variance_sum = 0.0;
     for (int length : row_lengths_in_tile) {
         double diff = length - stats.avg_row_length;
@@ -97,7 +97,7 @@ TileStatistics calculateTileStatistics(int tile_id, int start_row, int end_row,
     return stats;
 }
 
-// GPU kernel用于计算startRowPerBlock（与原算法相同）
+// GPU kernel for computing startRowPerBlock, matching the original algorithm
 __global__ void pre_startRowPerTile_statistic(const int *__restrict__ row_ptr,
                                              const int m,
                                              int *__restrict__ startRowPerBlock,
@@ -126,9 +126,9 @@ __global__ void pre_startRowPerTile_statistic(const int *__restrict__ row_ptr,
 }
 
 void analyzeMatrixTiles(const char* filename) {
-    printf("正在分析稀疏矩阵文件: %s\n", filename);
+    printf("Analyzing sparse matrix file: %s\n", filename);
     
-    // 读取矩阵文件
+    // Read the matrix file
     int m, n, nnz, isSymmetric;
     int *csrRowPtr, *csrColInd;
     valT *csrVal;
@@ -138,13 +138,13 @@ void analyzeMatrixTiles(const char* filename) {
                            const_cast<char*>(filename));
     
     if (ret != 0) {
-        printf("错误：无法读取矩阵文件 %s\n", filename);
+        printf("Error: unable to read matrix file %s\n", filename);
         return;
     }
     
-    printf("矩阵信息: %d x %d, nnz = %d, 对称性 = %d\n", m, n, nnz, isSymmetric);
+    printf("Matrix information: %d x %d, nnz = %d, symmetry = %d\n", m, n, nnz, isSymmetric);
     
-    // 设置算法参数（与原算法相同）
+    // Set algorithm parameters, matching the original algorithm
     const int THREADS_PER_BLOCK = 128;
     // int productNnzPerThread = 4;
     int productNnzPerThread = ((nnz > 16518948) && (((float) nnz / ((float) m) < 500))) ? 8 : 4;
@@ -155,10 +155,10 @@ void analyzeMatrixTiles(const char* filename) {
     const int startRowPerBlock_len = WORK_BLOCKS + 1;
     const int LONG_ROW_THRESHOLD = 2048;
     
-    printf("算法参数: productNnzPerBlock = %d, WORK_BLOCKS = %d\n", 
+    printf("Algorithm parameters: productNnzPerBlock = %d, WORK_BLOCKS = %d\n",
            productNnzPerBlock, WORK_BLOCKS);
     
-    // 分配GPU内存
+    // Allocate GPU memory
     int *d_ptr, *startRowPerBlock, *h_startRowPerBlock;
     
     CUDA_CHECK_ERROR(cudaMalloc(&d_ptr, sizeof(int) * (m + 2)));
@@ -166,19 +166,19 @@ void analyzeMatrixTiles(const char* filename) {
     CUDA_CHECK_ERROR(cudaMemcpy(d_ptr, csrRowPtr, sizeof(int) * (m + 2), cudaMemcpyHostToDevice));
     CUDA_CHECK_ERROR(cudaMemset(startRowPerBlock, 0, sizeof(int) * startRowPerBlock_len));
     
-    // 执行tile划分kernel
+    // Execute the tile-partitioning kernel
     pre_startRowPerTile_statistic<<<(m + 127) / 128, 128>>>(
         d_ptr, m, startRowPerBlock, productNnzPerBlock, LONG_ROW_THRESHOLD);
     
     CUDA_CHECK_ERROR(cudaGetLastError());
     CUDA_CHECK_ERROR(cudaDeviceSynchronize());
     
-    // 将startRowPerBlock拷贝回CPU
+    // Copy startRowPerBlock back to the CPU
     h_startRowPerBlock = new int[startRowPerBlock_len];
     CUDA_CHECK_ERROR(cudaMemcpy(h_startRowPerBlock, startRowPerBlock, 
                                 sizeof(int) * startRowPerBlock_len, cudaMemcpyDeviceToHost));
     
-    // 计算每个tile的统计信息
+    // Compute statistics for each tile
     std::vector<TileStatistics> tileStats;
     
     for (int tile_id = 0; tile_id < WORK_BLOCKS; tile_id++) {
@@ -189,7 +189,7 @@ void analyzeMatrixTiles(const char* filename) {
             reduceEndRowId = m;
         }
         
-        // 应用与原算法相同的逻辑来调整reduceEndRowId
+        // Apply the same logic as the original algorithm to adjust reduceEndRowId
         if (csrRowPtr[reduceEndRowId] % productNnzPerBlock != 0 || 
             reduceEndRowId == reduceStartRowId) {
             reduceEndRowId = std::min(reduceEndRowId + 1, m);
@@ -202,23 +202,23 @@ void analyzeMatrixTiles(const char* filename) {
         }
     }
     
-    // 创建stat目录（如果不存在）
+    // Create the stat directory if it does not exist
     system("mkdir -p stat");
     
-    // 写入CSV文件
+    // Write the CSV file
     std::string matrixName = extractMatrixName(filename);
     std::string csvFilename = std::string("stat/") + matrixName + ".csv";
     
     std::ofstream csvFile(csvFilename);
     if (!csvFile.is_open()) {
-        printf("错误：无法创建CSV文件 %s\n", csvFilename.c_str());
+        printf("Error: unable to create CSV file %s\n", csvFilename.c_str());
         goto cleanup;
     }
     
-    // 写入CSV头部
+    // Write the CSV header
     csvFile << "tile_id,n_reduce_rows_num,row_length_ratio,max_row_length,min_row_length,avg_row_length,variance,start_row,end_row\n";
     
-    // 写入每个tile的统计信息
+    // Write statistics for each tile
     for (const auto& stats : tileStats) {
         csvFile << stats.tile_id << ","
                 << stats.n_reduce_rows_num << ","
@@ -233,10 +233,10 @@ void analyzeMatrixTiles(const char* filename) {
     
     csvFile.close();
     
-    printf("分析完成！统计信息已保存到: %s\n", csvFilename.c_str());
-    printf("总共分析了 %zu 个tiles\n", tileStats.size());
+    printf("Analysis completed. Statistics saved to: %s\n", csvFilename.c_str());
+    printf("Analyzed %zu tiles in total\n", tileStats.size());
     
-    // 打印一些摘要信息
+    // Print summary information
     if (!tileStats.empty()) {
         int total_tiles = tileStats.size();
         double avg_n_reduce_rows = 0, avg_max_length = 0, avg_variance = 0;
@@ -251,14 +251,14 @@ void analyzeMatrixTiles(const char* filename) {
         avg_max_length /= total_tiles;
         avg_variance /= total_tiles;
         
-        printf("\n===== 摘要统计 =====\n");
-        printf("平均行跨度: %.2f\n", avg_n_reduce_rows);
-        printf("平均最大行长度: %.2f\n", avg_max_length);
-        printf("平均方差: %.2f\n", avg_variance);
+        printf("\n===== Summary Statistics =====\n");
+        printf("Average row span: %.2f\n", avg_n_reduce_rows);
+        printf("Average maximum row length: %.2f\n", avg_max_length);
+        printf("Average variance: %.2f\n", avg_variance);
     }
     
 cleanup:
-    // 清理资源
+    // Clean up resources
     CUDA_CHECK_ERROR(cudaFree(d_ptr));
     CUDA_CHECK_ERROR(cudaFree(startRowPerBlock));
     delete[] h_startRowPerBlock;
@@ -269,25 +269,25 @@ cleanup:
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        printf("用法: %s <矩阵文件路径>\n", argv[0]);
-        printf("示例: %s ../../../rootdata/mtx/poisson3Db/poisson3Db.mtx\n", argv[0]);
+        printf("Usage: %s <matrix_file_path>\n", argv[0]);
+        printf("Example: %s ../../../rootdata/mtx/poisson3Db/poisson3Db.mtx\n", argv[0]);
         return 1;
     }
     
-    // 初始化CUDA设备
+    // Initialize the CUDA device
     int deviceCount;
     CUDA_CHECK_ERROR(cudaGetDeviceCount(&deviceCount));
     if (deviceCount == 0) {
-        printf("错误：未找到CUDA设备\n");
+        printf("Error: no CUDA device found\n");
         return 1;
     }
     
     CUDA_CHECK_ERROR(cudaSetDevice(0));
     
-    printf("PreFree SpMV Tile 结构分析工具\n");
+    printf("SPIKe SpMV Tile Structure Analysis Tool\n");
     printf("================================\n");
     
     analyzeMatrixTiles(argv[1]);
     
     return 0;
-} 
+}

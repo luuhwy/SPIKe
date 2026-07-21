@@ -1,5 +1,5 @@
 /**
- * PreFree SpMV Optimized Kernel
+ * SPIKe SpMV Optimized Kernel
  * Auto-generated on {{ timestamp }}
  * 
  * Configuration:
@@ -386,7 +386,7 @@ calculate_vector_size(int n_reduce_rows_num)
 }
 
 template <int P_NNZ, int BLOCK_SIZE>
-__global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
+__global__ void SPIKeSpMV_kernel(valT *__restrict__ d_val,
                                    int *__restrict__ d_ptr,
                                    int *__restrict__ d_cols,
                                    int rowA,
@@ -552,7 +552,7 @@ __global__ void preFreeSpMV_kernel(valT *__restrict__ d_val,
   // === AUTO-TUNING REDUCTION STAGE END ===
 }
 
-void preFreeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
+void SPIKeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
                  valT *X_val, valT *Y_val, int rowA, int colA, int nnzA,
                  double *cdTime, double *cdPre)
 {
@@ -623,18 +623,18 @@ void preFreeSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
 
   for (int i = 0; i < warm_iter; ++i)
   {
-    preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
+    SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
   }
   cudaDeviceSynchronize();
   timer.start();
   for (int i = 0; i < test_iter; ++i)
   {
-    preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
+    SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_perf, start_row_accu);
   }
   float total_loop_time_ms = timer.stop();
 
   cudaMemset(d_vecY_accu, 0.0, sizeof(valT) * rowA);
-  preFreeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_accu, start_row_accu);
+  SPIKeSpMV_kernel<P_NNZ, BLOCK_SIZE><<<(WORK_BLOCKS), (BLOCK_SIZE), sharedMemSize>>>(d_val, d_ptr, d_indices, rowA, d_vecX, d_vecY_accu, start_row_accu);
 
   cudaDeviceSynchronize();
   CUDA_CHECK_ERROR(cudaGetLastError());

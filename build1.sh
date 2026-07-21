@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# 清理并构建项目
+# Clean and build the project
 echo "Building project..."
 rm -rf build
 mkdir build
@@ -8,7 +8,7 @@ cd build
 cmake ..
 make -j
 
-# 检查构建是否成功
+# Check whether the build succeeded
 if [ $? -ne 0 ]; then
     echo "Build failed!"
     exit 1
@@ -16,7 +16,7 @@ fi
 
 echo "Build completed successfully!"
 
-# 定义测试矩阵列表
+# Define the list of test matrices
 matrices=(
     "../../../rootdata/mtx/poisson3Db/poisson3Db.mtx"
     "../../../rootdata/mtx/circuit5M/circuit5M.mtx"
@@ -32,7 +32,7 @@ matrices=(
     "../../../rootdata/mtx/soc-LiveJournal1/soc-LiveJournal1.mtx"
 )
 
-# 创建CSV文件并写入标题
+# Create the CSV file and write the header
 csv_file="../performance_results_dynamic_25666666.csv"
 echo "Matrix,Our_Perf(ms),cuSPAESE_Perf(ms),Our_Pre(ms),cuSPAESE_Pre(ms),Elements" > $csv_file
 
@@ -41,32 +41,32 @@ echo "Running performance tests..."
 echo "Results will be saved to: $csv_file"
 echo ""
 
-# 运行测试并解析结果
+# Run tests and parse the results
 for matrix in "${matrices[@]}"; do
     echo "Testing: $matrix"
     
-    # 运行测试并捕获输出
+    # Run the test and capture output
     output=$(./cuda_perftest "$matrix" 2>&1)
     
-    # 检查测试是否成功运行
+    # Check whether the test ran successfully
     if [ $? -ne 0 ]; then
         echo "Error running test for $matrix"
         continue
     fi
     
-    # 提取矩阵名称（去掉路径和扩展名）
+    # Extract the matrix name by removing the path and extension
     matrix_name=$(basename "$matrix" .mtx)
     
-    # 使用正则表达式提取性能数据
+    # Extract performance data with regular expressions
     our_perf=$(echo "$output" | grep -o "our_perf: *[0-9.]*" | grep -o "[0-9.]*")
     our_pre=$(echo "$output" | grep -o "our_pre: *[0-9.]*" | grep -o "[0-9.]*")
     cusparse_perf=$(echo "$output" | grep -o "cusparse_perf: *[0-9.]*" | grep -o "[0-9.]*")
     cusparse_pre=$(echo "$output" | grep -o "cusparse_pre: *[0-9.]*" | grep -o "[0-9.]*")
     elements=$(echo "$output" | grep -o "for [0-9]* elements" | grep -o "[0-9]*")
     
-    # 验证是否成功提取所有数据
+    # Verify that all data was extracted successfully
     if [[ -n "$our_perf" && -n "$our_pre" && -n "$cusparse_perf" && -n "$cusparse_pre" && -n "$elements" ]]; then
-        # 将结果写入CSV
+        # Write the result to CSV
         echo "$matrix_name,$our_perf,$cusparse_perf,$our_pre,$cusparse_pre,$elements" >> $csv_file
         echo "  ✓ Our: ${our_perf}ms, cuSPAESE: ${cusparse_perf}ms"
     else

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.17)
 # Include required modules
 include(CheckLanguage)
 
-project(PreFreeProj LANGUAGES CXX C)
+project(SPIKeProj LANGUAGES CXX C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 11)
@@ -64,9 +64,9 @@ message(STATUS "CMAKE_CUDA_COMPILER_VERSION: ${CMAKE_CUDA_COMPILER_VERSION}")
 message(STATUS "CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES: ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}")
 
 # Create CUDA library
-add_library(PreFreelib ${cuda_sources})
-set_property(TARGET PreFreelib PROPERTY CUDA_SEPARABLE_COMPILATION ON)
-target_include_directories(PreFreelib PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
+add_library(SPIKelib ${cuda_sources})
+set_property(TARGET SPIKelib PROPERTY CUDA_SEPARABLE_COMPILATION ON)
+target_include_directories(SPIKelib PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
 
 set(CUDA_TEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/test)
 set(CUDA_UTILITIES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/utilities) 
@@ -86,7 +86,7 @@ if(CUDA_TEST_FILES)
     )
 
     target_link_libraries(cuda_perftest PRIVATE 
-        PreFreelib 
+        SPIKelib
         cuda_utilities_lib 
         CUDA::cusparse
         CUDA::cudart
@@ -106,7 +106,7 @@ if(STATISTIC_FILES)
     )
 
     target_link_libraries(statistic PRIVATE 
-        PreFreelib 
+        SPIKelib
         cuda_utilities_lib 
         CUDA::cusparse
         CUDA::cudart

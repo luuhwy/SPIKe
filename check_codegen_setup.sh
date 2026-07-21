@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# Check setup script for PreFree SpMV Auto-tuning System
+# Check setup script for SPIKe SpMV Auto-tuning System
 
-echo "Checking PreFree SpMV Auto-tuning System setup..."
+echo "Checking SPIKe SpMV Auto-tuning System setup..."
 echo "================================================"
 
 # Get the directory where this script is located
@@ -40,10 +40,10 @@ echo "Checking required files..."
 FILES_TO_CHECK=(
     "scripts/profile_and_generate.py"
     "scripts/config.yaml"
-    "scripts/templates/preFreeSpMV_template.cu.j2"
+    "scripts/templates/SPIKeSpMV_template.cu.j2"
     "code_generation.sh"
     "CMakeLists.txt"
-    "src/spmv_kernel/preFreeSpMV.cu"
+    "src/spmv_kernel/SPIKeSpMV.cu"
 )
 
 ALL_GOOD=true

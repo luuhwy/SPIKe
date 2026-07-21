@@ -2,7 +2,7 @@
 
 #define ADAPTIVE_BLOCK_DIM 256
 
-// CSR-adaptive核心内核函数
+// Core CSR-adaptive kernel
 template <int THREADS_PER_BLOCK>
 __global__ void csrAdaptiveSpMV_kernel_bench(valT *__restrict__ d_val,
                                               valT *__restrict__ d_x,
@@ -19,18 +19,18 @@ __global__ void csrAdaptiveSpMV_kernel_bench(valT *__restrict__ d_val,
     
     extern __shared__ valT LDS[];
     
-    // 如果块包含多行，则运行CSR Stream模式
+    // If the block contains multiple rows, run CSR Stream mode
     if (num_rows > 1) {
         int nnz = d_ptr[nextStartRow] - d_ptr[startRow];
         int first_col = d_ptr[startRow];
 
-        // 每个线程写入共享内存
+        // Each thread writes to shared memory
         if (i < nnz) {
             LDS[i] = d_val[first_col + i] * __ldg(&d_x[d_cols[first_col + i]]);
         }
         __syncthreads();
 
-        // 落在范围内的线程对部分结果求和
+        // Threads in range sum the partial results
         for (int k = startRow + i; k < nextStartRow; k += THREADS_PER_BLOCK) {
             valT temp = 0;
             for (int j = (d_ptr[k] - first_col); j < (d_ptr[k + 1] - first_col); j++) {
@@ -39,14 +39,14 @@ __global__ void csrAdaptiveSpMV_kernel_bench(valT *__restrict__ d_val,
             d_y[k] = temp;
         }
     }
-    // 如果块只包含一行，则运行CSR Vector模式
+    // If the block contains only one row, run CSR Vector mode
     else {
         int rowStart = d_ptr[startRow];
         int rowEnd = d_ptr[nextStartRow];
 
         valT sum = 0;
 
-        // 使用块中所有线程累积乘法元素
+        // Use all threads in the block to accumulate products
         for (int j = rowStart + i; j < rowEnd; j += THREADS_PER_BLOCK) {
             int col = d_cols[j];
             sum += d_val[j] * __ldg(&d_x[col]);
@@ -55,20 +55,20 @@ __global__ void csrAdaptiveSpMV_kernel_bench(valT *__restrict__ d_val,
         LDS[i] = sum;
         __syncthreads();
 
-        // 归约部分和
+        // Reduce partial sums
         for (int stride = THREADS_PER_BLOCK >> 1; stride > 0; stride >>= 1) {
             __syncthreads();
             if (i < stride)
                 LDS[i] += LDS[i + stride];
         }
         
-        // 写入结果
+        // Write the result
         if (i == 0)
             d_y[startRow] = LDS[i];
     }
 }
 
-// 计算CSR矩阵的行块分配
+// Compute row-block assignments for a CSR matrix
 int csrAdaptive_rowBlocks(int *ptr, int totalRows, int *rowBlocks, int blockDim)
 {
     rowBlocks[0] = 0;
@@ -77,23 +77,23 @@ int csrAdaptive_rowBlocks(int *ptr, int totalRows, int *rowBlocks, int blockDim)
     int ctr = 1;
     
     for (int i = 1; i < totalRows; i++) {
-        // 计算当前行的非零元素数量
+        // Compute the number of nonzeros in the current row
         sum += ptr[i] - ptr[i - 1];
         
         if (sum == blockDim) {
-            // 当前行正好填满blockDim
+            // The current row exactly fills blockDim
             last_i = i;
             rowBlocks[ctr++] = i;
             sum = 0;
         }
         else if (sum > blockDim) {
             if (i - last_i > 1) {
-                // 这个额外的行不适合
+                // This extra row does not fit
                 rowBlocks[ctr++] = i - 1;
                 i--;
             }
             else if (i - last_i == 1) {
-                // 这一行太大
+                // This row is too large
                 rowBlocks[ctr++] = i;
             }
             last_i = i;
@@ -104,21 +104,21 @@ int csrAdaptive_rowBlocks(int *ptr, int totalRows, int *rowBlocks, int blockDim)
     return ctr;
 }
 
-// 预处理函数：计算行块分配
+// Preprocessing function: compute row-block assignments
 void csrAdaptive_preprocess(int *csrRowPtr, int rowA, int **h_rowBlocks, int **d_rowBlocks, int *countRowBlocks)
 {
-    // 分配主机内存
+    // Allocate host memory
     *h_rowBlocks = (int *)malloc(rowA * sizeof(int));
     
-    // 计算行块分配
+    // Compute row-block assignments
     *countRowBlocks = csrAdaptive_rowBlocks(csrRowPtr, rowA, *h_rowBlocks, ADAPTIVE_BLOCK_DIM);
     
-    // 分配设备内存并拷贝
+    // Allocate device memory and copy data
     cudaMalloc((void**)d_rowBlocks, (*countRowBlocks) * sizeof(int));
     cudaMemcpy(*d_rowBlocks, *h_rowBlocks, (*countRowBlocks) * sizeof(int), cudaMemcpyHostToDevice);
 }
 
-// 主函数，采用你的框架接口风格
+// Main function using the framework's interface style
 void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
                      valT *X_val, valT *Y_val, int rowA, int colA, int nnzA,
                      double *cdTime, double *cdPre)
@@ -129,7 +129,7 @@ void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     int *h_rowBlocks, *d_rowBlocks;
     int countRowBlocks;
 
-    // 内存分配
+    // Allocate memory
     cudaMalloc(&d_vecY_accu, sizeof(valT) * rowA);
     cudaMalloc(&d_vecY_perf, sizeof(valT) * rowA);
     cudaMalloc(&d_vecX, sizeof(valT) * colA);
@@ -137,38 +137,38 @@ void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     cudaMalloc(&d_indices, sizeof(int) * nnzA);
     cudaMalloc(&d_ptr, sizeof(int) * (rowA + 1));
 
-    // 数据拷贝
+    // Copy data
     cudaMemcpy(d_val, csrVal, sizeof(valT) * nnzA, cudaMemcpyHostToDevice);
     cudaMemcpy(d_indices, csrColInd, sizeof(int) * nnzA, cudaMemcpyHostToDevice);
     cudaMemcpy(d_ptr, csrRowPtr, sizeof(int) * (rowA + 1), cudaMemcpyHostToDevice);
     cudaMemcpy(d_vecX, X_val, sizeof(valT) * colA, cudaMemcpyHostToDevice);
 
-    // 预处理：计算行块分配
+    // Preprocessing: compute row-block assignments
     int warm_iter = 200;
     int test_iter = 4000;
     
     timer.start();
     for (int i = 0; i < test_iter; ++i) {
         csrAdaptive_preprocess(csrRowPtr, rowA, &h_rowBlocks, &d_rowBlocks, &countRowBlocks);
-        // 立即释放以模拟预处理开销
+        // Release immediately to simulate preprocessing overhead
         free(h_rowBlocks);
         cudaFree(d_rowBlocks);
     }
     float pre_total_time_ms = timer.stop();
     *cdPre = (double)pre_total_time_ms / test_iter;
 
-    // 最终预处理（用于实际计算）
+    // Final preprocessing for the actual computation
     csrAdaptive_preprocess(csrRowPtr, rowA, &h_rowBlocks, &d_rowBlocks, &countRowBlocks);
 
-    // 参数设置
+    // Configure parameters
     const int THREADS_PER_BLOCK = ADAPTIVE_BLOCK_DIM;
     const int WORK_BLOCKS = countRowBlocks - 1;
     const int shared_mem_size = ADAPTIVE_BLOCK_DIM * sizeof(valT);
 
-    // 清零结果向量
+    // Clear the result vector
     cudaMemset(d_vecY_perf, 0.0, sizeof(valT) * rowA);
 
-    // 预热
+    // Warm up
     for (int i = 0; i < warm_iter; ++i) {
         csrAdaptiveSpMV_kernel_bench<ADAPTIVE_BLOCK_DIM>
             <<<WORK_BLOCKS, THREADS_PER_BLOCK, shared_mem_size>>>
@@ -176,7 +176,7 @@ void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     }
     cudaDeviceSynchronize();
 
-    // 正式测试
+    // Timed test
     timer.start();
     for (int i = 0; i < test_iter; ++i) {
         csrAdaptiveSpMV_kernel_bench<ADAPTIVE_BLOCK_DIM>
@@ -185,7 +185,7 @@ void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     }
     float total_loop_time_ms = timer.stop();
 
-    // 计算准确结果
+    // Compute the accurate result
     cudaMemset(d_vecY_accu, 0.0, sizeof(valT) * rowA);
     csrAdaptiveSpMV_kernel_bench<ADAPTIVE_BLOCK_DIM>
         <<<WORK_BLOCKS, THREADS_PER_BLOCK, shared_mem_size>>>
@@ -194,20 +194,20 @@ void csrAdaptiveSpMV(valT *csrVal, int *csrRowPtr, int *csrColInd,
     cudaDeviceSynchronize();
     CUDA_CHECK_ERROR(cudaGetLastError());
 
-    // 计算性能指标
+    // Compute performance metrics
     *cdTime = (double)total_loop_time_ms / test_iter;
     double cd_gflops = (double)((long)nnzA * 2) / (total_loop_time_ms * 1e6);
 
-    // 输出性能信息
+    // Print performance information
     printf("CSR-Adaptive SpMV Performance: %.2f GFLOPS\n", cd_gflops);
     printf("CSR-Adaptive Average Time: %.4f ms\n", *cdTime);
     printf("CSR-Adaptive Preprocess Time: %.4f ms\n", *cdPre);
     printf("CSR-Adaptive Row Blocks: %d\n", countRowBlocks - 1);
 
-    // 拷贝结果
+    // Copy the result
     CUDA_CHECK_ERROR(cudaMemcpy(Y_val, d_vecY_accu, sizeof(valT) * rowA, cudaMemcpyDeviceToHost));
 
-    // 释放内存
+    // Release memory
     free(h_rowBlocks);
     cudaFree(d_rowBlocks);
     cudaFree(d_vecY_perf);

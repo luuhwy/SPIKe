@@ -67,11 +67,11 @@ class CudaTimer
 {
 public:
     /**
-     * @brief 构造函数，创建两个 CUDA 事件用于计时。
+     * @brief Constructor that creates two CUDA events for timing
      */
     CudaTimer()
     {
-        // 检查 CUDA API 调用是否成功是一种好习惯
+        // It is good practice to check whether CUDA API calls succeed
         cudaError_t err_start = cudaEventCreate(&start_event);
         cudaError_t err_stop = cudaEventCreate(&stop_event);
         if (err_start != cudaSuccess || err_stop != cudaSuccess)
@@ -81,7 +81,7 @@ public:
     }
 
     /**
-     * @brief 析构函数，销毁已创建的 CUDA 事件，防止资源泄漏。
+     * @brief Destructor that destroys the created CUDA events to prevent resource leaks
      */
     ~CudaTimer()
     {
@@ -89,38 +89,39 @@ public:
         cudaEventDestroy(stop_event);
     }
 
-    // --- 禁止拷贝和赋值 ---
-    // 删除拷贝构造函数和拷贝赋值运算符，防止用户意外地拷贝计时器对象，
-    // 这可能导致对同一CUDA事件的重复销毁，从而引发运行时错误。
+    // --- Disable copy and assignment ---
+    // Delete the copy constructor and copy-assignment operator to prevent users from
+    // accidentally copying timer objects, which could destroy the same CUDA events
+    // multiple times and cause runtime errors
     CudaTimer(const CudaTimer &) = delete;
     CudaTimer &operator=(const CudaTimer &) = delete;
 
     /**
-     * @brief 开始计时。在GPU流上记录一个起始点。
+     * @brief Start timing by recording a start point on the GPU stream
      */
     void start()
     {
-        cudaEventRecord(start_event, 0); // 在默认流上记录事件
+        cudaEventRecord(start_event, 0); // Record the event on the default stream
     }
 
     /**
-     * @brief 停止计时并返回经过的时间。
-     * @return float 从调用 start() 到调用 stop() 之间，GPU执行所花费的时间（单位：毫秒）。
+     * @brief Stop timing and return the elapsed time
+     * @return float GPU execution time between start() and stop(), in milliseconds
      *
-     * 该函数会记录一个停止事件，并同步等待该事件完成，以确保计时的准确性。
+     * This function records a stop event and synchronizes on it to ensure accurate timing
      */
     float stop()
     {
         float elapsed_ms = 0.0f;
-        cudaEventRecord(stop_event, 0);                             // 在默认流上记录结束事件
-        cudaEventSynchronize(stop_event);                           // 阻塞CPU，直到结束事件在GPU上完成
-        cudaEventElapsedTime(&elapsed_ms, start_event, stop_event); // 计算两个事件间的耗时
+        cudaEventRecord(stop_event, 0);                             // Record the stop event on the default stream
+        cudaEventSynchronize(stop_event);                           // Block the CPU until the stop event completes on the GPU
+        cudaEventElapsedTime(&elapsed_ms, start_event, stop_event); // Compute the elapsed time between the two events
         return elapsed_ms;
     }
 
 private:
-    cudaEvent_t start_event; // 起始事件句柄
-    cudaEvent_t stop_event;  // 结束事件句柄
+    cudaEvent_t start_event; // Start-event handle
+    cudaEvent_t stop_event;  // Stop-event handle
 };
 
 inline void initVec(valT *vec, int length)

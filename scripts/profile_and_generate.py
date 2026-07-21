@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PreFree SpMV Auto-tuning and Code Generation Script
+SPIKe SpMV Auto-tuning and Code Generation Script
 This script automatically profiles different kernel configurations and generates optimized CUDA code
 """
 
@@ -89,8 +89,8 @@ class SpMVAutoTuner:
         logger.info(f"Compiling test version: code={code_version}, P_NNZ={p_nnz}")
         
         # Create temporary source file with modifications
-        temp_src = self.project_root / 'src' / 'spmv_kernel' / f'preFreeSpMV_test_{code_version}_{p_nnz}.cu'
-        original_src = self.project_root / 'src' / 'spmv_kernel' / 'preFreeSpMV.cu'
+        temp_src = self.project_root / 'src' / 'spmv_kernel' / f'SPIKeSpMV_test_{code_version}_{p_nnz}.cu'
+        original_src = self.project_root / 'src' / 'spmv_kernel' / 'SPIKeSpMV.cu'
         
         # Read original source
         with open(original_src, 'r') as f:
@@ -263,14 +263,14 @@ class SpMVAutoTuner:
         # Modify to use only test source and common_kernels
         test_cmake = cmake_content.replace(
             'file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")',
-            f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/preFreeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
+            f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/SPIKeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
         )
         
         # Also try the old pattern in case it exists
         if 'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")' in test_cmake:
             test_cmake = test_cmake.replace(
                 'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")',
-                f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/preFreeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
+                f'set(cuda_sources "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/SPIKeSpMV_test_{code_version}_{p_nnz}.cu" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/spmv_kernel/common_kernels.cu")'
             )
         
         with open(cmake_file, 'w') as f:
@@ -468,7 +468,7 @@ class SpMVAutoTuner:
         # Setup Jinja2 environment
         template_dir = self.script_dir / 'templates'
         env = Environment(loader=FileSystemLoader(str(template_dir)))
-        template = env.get_template('preFreeSpMV_template.cu.j2')
+        template = env.get_template('SPIKeSpMV_template.cu.j2')
         
         # Prepare template context
         best_config = self.results['best_config']
@@ -481,7 +481,7 @@ class SpMVAutoTuner:
         generated_code = template.render(context)
         
         # Write to file
-        output_path = self.project_root / 'src' / 'spmv_kernel' / 'preFreeSpMV_gen.cu'
+        output_path = self.project_root / 'src' / 'spmv_kernel' / 'SPIKeSpMV_gen.cu'
         with open(output_path, 'w') as f:
             f.write(generated_code)
         
@@ -504,13 +504,13 @@ class SpMVAutoTuner:
         # Update to include only optimized version - match the actual pattern in CMakeLists.txt
         content = content.replace(
             'file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")',
-            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/preFreeSpMV_gen.cu")'
+            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/SPIKeSpMV_gen.cu")'
         )
         
         # Also handle the old pattern in case it exists
         content = content.replace(
             'file(GLOB cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu")',
-            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/preFreeSpMV_gen.cu")'
+            'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/SPIKeSpMV_gen.cu")'
         )
         
         with open(cmake_file, 'w') as f:
@@ -530,7 +530,7 @@ class SpMVAutoTuner:
     
     def run(self):
         """Main execution flow"""
-        logger.info("=== PreFree SpMV Auto-tuning System ===")
+        logger.info("=== SPIKe SpMV Auto-tuning System ===")
         
         # Ensure build directory exists
         self.build_dir.mkdir(exist_ok=True)

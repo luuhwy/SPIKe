@@ -1,12 +1,12 @@
 #pragma once
 #include "../include/common.h"
 
-// PageRank参数结构体
+// PageRank parameter structure
 struct PageRankParams {
-    valT damping_factor;      // 阻尼因子，通常为0.85
-    valT tolerance;           // 收敛容差
-    int max_iterations;       // 最大迭代次数
-    bool verbose;            // 是否输出详细信息
+    valT damping_factor;      // Damping factor, usually 0.85
+    valT tolerance;           // Convergence tolerance
+    int max_iterations;       // Maximum number of iterations
+    bool verbose;             // Whether to print detailed information
     
     PageRankParams() : 
         damping_factor(0.85), 
@@ -15,15 +15,15 @@ struct PageRankParams {
         verbose(true) {}
 };
 
-// PageRank结果结构体
+// PageRank result structure
 struct PageRankResult {
-    valT* pagerank_scores;    // PageRank分数
-    int iterations;           // 实际迭代次数
-    valT final_residual;      // 最终残差
-    double total_time_ms;     // 总时间（毫秒）
-    double avg_spmv_time_ms;  // 平均SpMV时间（毫秒）
+    valT* pagerank_scores;    // PageRank scores
+    int iterations;           // Actual number of iterations
+    valT final_residual;      // Final residual
+    double total_time_ms;     // Total time in milliseconds
+    double avg_spmv_time_ms;  // Average SpMV time in milliseconds
     double gflops;           // GFLOPS
-    bool converged;          // 是否收敛
+    bool converged;           // Whether the algorithm converged
     
     PageRankResult() : 
         pagerank_scores(nullptr), 
@@ -35,18 +35,18 @@ struct PageRankResult {
         converged(false) {}
 };
 
-// 主要的PageRank函数接口
-void pagerank_prefree(
-    valT* csrVal,           // CSR值数组
-    int* csrRowPtr,         // CSR行指针
-    int* csrColInd,         // CSR列索引
-    int num_vertices,       // 顶点数量
-    int nnz,               // 非零元素数量
-    const PageRankParams& params,  // 算法参数
-    PageRankResult& result  // 输出结果
+// Main PageRank function interface
+void pagerank_SPIKe(
+    valT* csrVal,           // CSR value array
+    int* csrRowPtr,         // CSR row pointer
+    int* csrColInd,         // CSR column indices
+    int num_vertices,       // Number of vertices
+    int nnz,                // Number of nonzeros
+    const PageRankParams& params,  // Algorithm parameters
+    PageRankResult& result  // Output result
 );
 
-// 辅助函数
+// Helper functions
 void normalize_transition_matrix(
     valT* csrVal, 
     int* csrRowPtr, 
@@ -72,9 +72,9 @@ void print_pagerank_results(
     const char* matrix_name = nullptr
 );
 
-// 验证PageRank结果的正确性
+// Verify the correctness of the PageRank result
 bool verify_pagerank_sum(
     const valT* pagerank_scores, 
     int num_vertices, 
     valT tolerance = 1e-6
-); 
+);

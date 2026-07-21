@@ -7,7 +7,7 @@ cd build
 make -j
 
 
-yhrun -G 1 -p h100x ./cuda_perftest ../../../preFree/data/mtx/msdoor/msdoor.mtx
+yhrun -G 1 -p h100x ./cuda_perftest ../../../SPIKe/data/mtx/msdoor/msdoor.mtx
 #./cuda_perftest ../../../rootdata/mtx/road_central/road_central.mtx
 #./cuda_perftest ../../../rootdata/mtx/wikipedia-20060925/wikipedia-20060925.mtx
 #./cuda_perftest ../../../rootdata/mtx/inline_1/inline_1.mtx

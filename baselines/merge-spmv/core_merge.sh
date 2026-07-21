@@ -92,7 +92,7 @@ MATRIX_LIST=(
 )
 
 # Base directory containing matrix files
-base_dir="/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/preFree/data/mtx"
+base_dir="/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx"
 
 # Output CSV file
 output_file="../../h100_perf/core_merge_h100.csv"

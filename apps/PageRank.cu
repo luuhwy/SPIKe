@@ -1,8 +1,8 @@
 #include "PageRank.h"
-#include "PreFreeMV.h"
+#include "SPIKeMV.h"
 #include <time.h>
 
-// GPU内核：初始化PageRank向量
+// GPU kernel: initialize the PageRank vector
 __global__ void init_pagerank_kernel(valT* pr, int num_vertices, valT init_value) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx < num_vertices) {
@@ -10,14 +10,14 @@ __global__ void init_pagerank_kernel(valT* pr, int num_vertices, valT init_value
     }
 }
 
-// GPU内核：计算悬挂节点总贡献（高效归约版本）
+// GPU kernel: compute the total dangling-node contribution with efficient reduction
 __global__ void compute_dangling_contribution_kernel(const valT* pr_old, const int* csrRowPtr, 
                                                     int num_vertices, valT* partial_sums) {
     __shared__ valT sdata[256];
     int tid = threadIdx.x;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     
-    // 计算本线程负责的悬挂节点贡献
+    // Compute the dangling-node contribution handled by this thread
     valT local_sum = 0.0;
     if (i < num_vertices) {
         int out_degree = csrRowPtr[i + 1] - csrRowPtr[i];
@@ -29,7 +29,7 @@ __global__ void compute_dangling_contribution_kernel(const valT* pr_old, const i
     sdata[tid] = local_sum;
     __syncthreads();
     
-    // 块内归约
+    // In-block reduction
     for (int s = blockDim.x / 2; s > 0; s >>= 1) {
         if (tid < s) {
             sdata[tid] += sdata[tid + s];
@@ -37,13 +37,13 @@ __global__ void compute_dangling_contribution_kernel(const valT* pr_old, const i
         __syncthreads();
     }
     
-    // 每个块的结果写入partial_sums
+    // Write each block's result to partial_sums
     if (tid == 0) {
         partial_sums[blockIdx.x] = sdata[0];
     }
 }
 
-// GPU内核：完成悬挂节点归约
+// GPU kernel: finalize dangling-node reduction
 __global__ void finalize_dangling_kernel(const valT* partial_sums, int num_blocks, valT* dangling_sum) {
     __shared__ valT sdata[256];
     int tid = threadIdx.x;
@@ -68,7 +68,7 @@ __global__ void finalize_dangling_kernel(const valT* partial_sums, int num_block
     }
 }
 
-// GPU内核：向量化初始化PageRank基础值
+// GPU kernel: vectorized initialization of the base PageRank value
 __global__ void initialize_pr_base_kernel(valT* pr_new, int num_vertices, valT base_value) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < num_vertices) {
@@ -76,7 +76,7 @@ __global__ void initialize_pr_base_kernel(valT* pr_new, int num_vertices, valT b
     }
 }
 
-// GPU内核：高效累积邻居贡献 (保持O(E)复杂度)
+// GPU kernel: efficiently accumulate neighbor contributions while preserving O(E) complexity
 __global__ void accumulate_contributions_kernel(valT* pr_new, const valT* pr_old,
                                                const int* csrRowPtr, const int* csrColInd,
                                                int num_vertices, valT damping_factor) {
@@ -90,7 +90,7 @@ __global__ void accumulate_contributions_kernel(valT* pr_new, const valT* pr_old
         if (out_degree > 0) {
             valT contribution = damping_factor * pr_old[source_node] / (valT)out_degree;
             
-            // 将贡献分发给所有邻居（原子操作避免竞争）
+            // Distribute contributions to all neighbors using atomics to avoid races
             for (int j = row_start; j < row_end; j++) {
                 int target_node = csrColInd[j];
                 atomicAdd(&pr_new[target_node], contribution);
@@ -99,7 +99,7 @@ __global__ void accumulate_contributions_kernel(valT* pr_new, const valT* pr_old
     }
 }
 
-// GPU内核：融合残差计算
+// GPU kernel: fused residual computation
 __global__ void compute_residual_kernel(const valT* old_pr, const valT* new_pr, 
                                        valT* residual_partial, int num_vertices) {
     __shared__ valT sdata[256];
@@ -115,7 +115,7 @@ __global__ void compute_residual_kernel(const valT* old_pr, const valT* new_pr,
     sdata[tid] = local_residual;
     __syncthreads();
     
-    // 块内归约
+    // In-block reduction
     for (int s = blockDim.x / 2; s > 0; s >>= 1) {
         if (tid < s) {
             sdata[tid] += sdata[tid + s];
@@ -128,7 +128,7 @@ __global__ void compute_residual_kernel(const valT* old_pr, const valT* new_pr,
     }
 }
 
-// GPU内核：完成残差归约
+// GPU kernel: finalize residual reduction
 __global__ void finalize_residual_kernel(const valT* residual_partial, int num_blocks, valT* total_residual) {
     __shared__ valT sdata[256];
     int tid = threadIdx.x;
@@ -153,7 +153,7 @@ __global__ void finalize_residual_kernel(const valT* residual_partial, int num_b
     }
 }
 
-// CUDA内核：PageRank专用的转移矩阵构建
+// CUDA kernel: build the transition matrix for PageRank
 __global__ void build_pagerank_matrix_kernel(valT* csrVal, const int* csrRowPtr, 
                                             int num_vertices) {
     int row = blockIdx.x * blockDim.x + threadIdx.x;
@@ -164,7 +164,7 @@ __global__ void build_pagerank_matrix_kernel(valT* csrVal, const int* csrRowPtr,
         
         if (out_degree > 0) {
             valT weight = (valT)1.0 / (valT)out_degree;
-            // 设置该节点所有出边的权重为 1/out_degree
+            // Set all outgoing-edge weights for this node to 1/out_degree
             for (int j = row_start; j < row_end; j++) {
                 csrVal[j] = weight;
             }
@@ -174,7 +174,7 @@ __global__ void build_pagerank_matrix_kernel(valT* csrVal, const int* csrRowPtr,
 
 void normalize_transition_matrix(valT* csrVal, int* csrRowPtr, 
                                int num_vertices, int nnz) {
-    // 分配设备内存
+    // Allocate device memory
     valT* d_csrVal;
     int* d_csrRowPtr;
     
@@ -214,7 +214,7 @@ valT compute_residual(const valT* old_pr, const valT* new_pr, int num_vertices) 
     compute_residual_kernel<<<num_blocks, BLOCK_SIZE>>>(d_old_pr, d_new_pr, d_diff, num_vertices);
     cudaDeviceSynchronize();
     
-    // 使用Thrust进行归约求和
+    // Use Thrust to reduce the sum
     thrust::device_ptr<valT> d_diff_ptr(d_diff);
     valT sum_squared_diff = thrust::reduce(d_diff_ptr, d_diff_ptr + num_vertices, (valT)0.0);
     
@@ -236,35 +236,35 @@ void init_pagerank_vector(valT* pr, int num_vertices) {
     }
 }
 
-// 🚀 修复后的高性能PageRank - O(V+E)复杂度 + PreFreeMV调用
-void pagerank_prefree(valT* csrVal, int* csrRowPtr, int* csrColInd,
+// Fixed high-performance PageRank with O(V+E) complexity and SPIKeMV calls
+void pagerank_SPIKe(valT* csrVal, int* csrRowPtr, int* csrColInd,
                      int num_vertices, int nnz, const PageRankParams& params,
                      PageRankResult& result) {
     
 
-    printf("顶点数: %d, 边数: %d, 阻尼因子: %.3f\n", num_vertices, nnz, params.damping_factor);
+    printf("Vertices: %d, edges: %d, damping factor: %.3f\n", num_vertices, nnz, params.damping_factor);
 
-    // 预分配主机端内存
+    // Preallocate host memory
     valT* h_pr_old = (valT*)malloc(sizeof(valT) * num_vertices);
     valT* h_spmv_result = (valT*)malloc(sizeof(valT) * num_vertices);
     
-    // 初始化PageRank向量
+    // Initialize the PageRank vector
     init_pagerank_vector(h_pr_old, num_vertices);
     
-    // 归一化转移矩阵
-    printf("归一化转移矩阵...\n");
+    // Normalize the transition matrix
+    printf("Normalizing transition matrix...\n");
     normalize_transition_matrix(csrVal, csrRowPtr, num_vertices, nnz);
     
-    // **核心**: 预处理PreFreeMV
-    printf("执行PreFreeMV预处理...\n");
-    PreFreeMV_Data* spmv_data = PreFreeMV_pre(csrVal, csrRowPtr, csrColInd, num_vertices, num_vertices, nnz);
+    // Core step: preprocess SPIKeMV
+    printf("Running SPIKeMV preprocessing...\n");
+    SPIKeMV_Data* spmv_data = SPIKeMV_pre(csrVal, csrRowPtr, csrColInd, num_vertices, num_vertices, nnz);
     if (!spmv_data) {
-        printf("错误: PreFreeMV预处理失败\n");
+        printf("Error: SPIKeMV preprocessing failed\n");
         free(h_pr_old); free(h_spmv_result);
         return;
     }
     
-    // 分配GPU内存用于优化计算
+    // Allocate GPU memory for optimized computation
     valT* d_pr_old;
     valT* d_pr_new;
     valT* d_dangling_partial;
@@ -282,82 +282,82 @@ void pagerank_prefree(valT* csrVal, int* csrRowPtr, int* csrColInd,
     cudaMalloc(&d_csrRowPtr, sizeof(int) * (num_vertices + 1));
     cudaMalloc(&d_csrColInd, sizeof(int) * nnz);
     
-    // 拷贝静态数据到GPU（只拷贝一次）
+    // Copy static data to the GPU once
     cudaMemcpy(d_csrRowPtr, csrRowPtr, sizeof(int) * (num_vertices + 1), cudaMemcpyHostToDevice);
     cudaMemcpy(d_csrColInd, csrColInd, sizeof(int) * nnz, cudaMemcpyHostToDevice);
     
-    // 预计算常数
+    // Precompute constants
     const valT one_minus_d_over_n = ((valT)1.0 - params.damping_factor) / (valT)num_vertices;
     
     double total_spmv_time = 0.0;
     valT residual = 0.0;
     int iteration = 0;
     
-    printf("开始迭代...\n");
+    printf("Starting iterations...\n");
     
-    // 主计时器
+    // Main timer
     struct timespec start_time, end_time;
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     
     for (iteration = 0; iteration < params.max_iterations; iteration++) {
         struct timespec spmv_start, spmv_end;
         
-        // **核心**: 调用PreFreeMV进行SpMV计算
+        // Core step: call SPIKeMV for SpMV computation
         clock_gettime(CLOCK_MONOTONIC, &spmv_start);
-        PreFreeMV(spmv_data, h_pr_old, h_spmv_result);
+        SPIKeMV(spmv_data, h_pr_old, h_spmv_result);
         clock_gettime(CLOCK_MONOTONIC, &spmv_end);
         
         double spmv_time_ms = (spmv_end.tv_sec - spmv_start.tv_sec) * 1000.0 +
                              (spmv_end.tv_nsec - spmv_start.tv_nsec) / 1000000.0;
         total_spmv_time += spmv_time_ms;
         
-        // 拷贝当前PageRank到GPU
+        // Copy the current PageRank vector to the GPU
         cudaMemcpy(d_pr_old, h_pr_old, sizeof(valT) * num_vertices, cudaMemcpyHostToDevice);
         
-        // 步骤1: GPU计算悬挂节点总贡献
+        // Step 1: compute the total dangling-node contribution on the GPU
         compute_dangling_contribution_kernel<<<num_blocks, BLOCK_SIZE>>>(
             d_pr_old, d_csrRowPtr, num_vertices, d_dangling_partial);
         
         finalize_dangling_kernel<<<1, BLOCK_SIZE>>>(
             d_dangling_partial, num_blocks, d_dangling_sum);
         
-        // 获取悬挂节点贡献值
+        // Retrieve the dangling-node contribution
         valT dangling_contribution;
         cudaMemcpy(&dangling_contribution, d_dangling_sum, sizeof(valT), cudaMemcpyDeviceToHost);
         
-        // 步骤2: 计算基础PageRank值
+        // Step 2: compute the base PageRank value
         valT base_value = one_minus_d_over_n + params.damping_factor * dangling_contribution / (valT)num_vertices;
         
-        // GPU初始化基础值
+        // Initialize the base value on the GPU
         initialize_pr_base_kernel<<<num_blocks, BLOCK_SIZE>>>(d_pr_new, num_vertices, base_value);
         
-        // 步骤3: GPU高效累积邻居贡献 O(E)复杂度
+        // Step 3: efficiently accumulate neighbor contributions on the GPU with O(E) complexity
         accumulate_contributions_kernel<<<num_blocks, BLOCK_SIZE>>>(
             d_pr_new, d_pr_old, d_csrRowPtr, d_csrColInd, num_vertices, params.damping_factor);
         
-        // 拷贝结果回CPU
+        // Copy the result back to the CPU
         cudaMemcpy(h_spmv_result, d_pr_new, sizeof(valT) * num_vertices, cudaMemcpyDeviceToHost);
         
-        // 检查收敛（降低频率以提升性能）
+        // Check convergence less frequently to improve performance
         if (iteration % 10 == 0 || iteration < 5) {
             residual = compute_residual(h_pr_old, h_spmv_result, num_vertices);
             
             if (params.verbose && ((iteration % 10 == 0) || (iteration < 5))) {
-                printf("迭代 %d: 残差 = %.2e, PreFreeMV时间 = %.3f ms\n", 
+                printf("Iteration %d: residual = %.2e, SPIKeMV time = %.3f ms\n",
                        iteration + 1, (double)residual, spmv_time_ms);
             }
             
-            // 收敛检查
+            // Convergence check
             if (residual < params.tolerance) {
                 result.converged = true;
                 if (params.verbose) {
-                    printf("收敛！迭代 %d 次\n", iteration + 1);
+                    printf("Converged after %d iterations\n", iteration + 1);
                 }
                 break;
             }
         }
         
-        // 交换指针
+        // Swap pointers
         valT* temp = h_pr_old;
         h_pr_old = h_spmv_result;
         h_spmv_result = temp;
@@ -365,11 +365,11 @@ void pagerank_prefree(valT* csrVal, int* csrRowPtr, int* csrColInd,
     
     clock_gettime(CLOCK_MONOTONIC, &end_time);
     
-    // 计算总时间
+    // Compute total time
     double elapsed_time_ms = (end_time.tv_sec - start_time.tv_sec) * 1000.0 +
                             (end_time.tv_nsec - start_time.tv_nsec) / 1000000.0;
     
-    // 设置结果
+    // Set results
     result.pagerank_scores = (valT*)malloc(sizeof(valT) * num_vertices);
     memcpy(result.pagerank_scores, h_pr_old, sizeof(valT) * num_vertices);
     result.iterations = iteration + 1;
@@ -378,11 +378,11 @@ void pagerank_prefree(valT* csrVal, int* csrRowPtr, int* csrColInd,
     result.avg_spmv_time_ms = total_spmv_time / (iteration + 1);
     result.gflops = ((double)nnz * 2.0 * (double)(iteration + 1)) / (elapsed_time_ms * 1e6);
     
-    printf("修复版PageRank完成: %d次迭代, 总时间%.2f ms\n", iteration + 1, elapsed_time_ms);
-    printf("算法复杂度: O(V+E) = O(%d) - 正向优化\n", num_vertices + nnz);
+    printf("Fixed PageRank completed: %d iterations, total time %.2f ms\n", iteration + 1, elapsed_time_ms);
+    printf("Algorithm complexity: O(V+E) = O(%d) - forward optimized\n", num_vertices + nnz);
     
-    // 释放资源
-    PreFreeMV_free(spmv_data);
+    // Release resources
+    SPIKeMV_free(spmv_data);
     cudaFree(d_pr_old);
     cudaFree(d_pr_new);
     cudaFree(d_dangling_partial);
@@ -396,21 +396,21 @@ void pagerank_prefree(valT* csrVal, int* csrRowPtr, int* csrColInd,
 
 void print_pagerank_results(const PageRankResult& result, int num_vertices, 
                            int nnz, const char* matrix_name) {
-    printf("\n========== PageRank 结果 ==========\n");
+    printf("\n========== PageRank Results ==========\n");
     if (matrix_name) {
-        printf("矩阵: %s\n", matrix_name);
+        printf("Matrix: %s\n", matrix_name);
     }
-    printf("顶点数: %d\n", num_vertices);
-    printf("边数: %d\n", nnz);
-    printf("迭代次数: %d\n", result.iterations);
-    printf("是否收敛: %s\n", result.converged ? "是" : "否");
-    printf("最终残差: %.2e\n", (double)result.final_residual);
-    printf("总计算时间: %.4f ms\n", result.total_time_ms);
-    printf("平均PreFreeMV时间: %.4f ms\n", result.avg_spmv_time_ms);
-    printf("PreFreeMV性能: %.2f GFLOPS\n", result.gflops);
-    
-    // 显示前10个最高PageRank分数的节点
-    printf("\n前10个节点的PageRank分数:\n");
+    printf("Vertices: %d\n", num_vertices);
+    printf("Edges: %d\n", nnz);
+    printf("Iterations: %d\n", result.iterations);
+    printf("Converged: %s\n", result.converged ? "yes" : "no");
+    printf("Final residual: %.2e\n", (double)result.final_residual);
+    printf("Total computation time: %.4f ms\n", result.total_time_ms);
+    printf("Average SPIKeMV time: %.4f ms\n", result.avg_spmv_time_ms);
+    printf("SPIKeMV performance: %.2f GFLOPS\n", result.gflops);
+
+    // Show the top 10 nodes with the highest PageRank scores
+    printf("\nTop 10 nodes by PageRank score:\n");
     std::vector<std::pair<valT, int>> scores;
     for (int i = 0; i < num_vertices; i++) {
         scores.push_back({result.pagerank_scores[i], i});
@@ -419,9 +419,9 @@ void print_pagerank_results(const PageRankResult& result, int num_vertices,
     
     for (int i = 0; i < std::min(10, num_vertices); i++) {
 #ifdef fp64
-        printf("节点 %d: %.6f\n", scores[i].second, (double)scores[i].first);
+        printf("Node %d: %.6f\n", scores[i].second, (double)scores[i].first);
 #else
-        printf("节点 %d: %.6f\n", scores[i].second, (float)scores[i].first);
+        printf("Node %d: %.6f\n", scores[i].second, (float)scores[i].first);
 #endif
     }
     
@@ -442,9 +442,9 @@ bool verify_pagerank_sum(const valT* pagerank_scores, int num_vertices, valT tol
 #endif
     
 #ifdef fp64
-    printf("PageRank和验证: %.6f (期望: 1.0, 差异: %.2e)\n", (double)sum, (double)diff);
+    printf("PageRank sum verification: %.6f (expected: 1.0, diff: %.2e)\n", (double)sum, (double)diff);
 #else
-    printf("PageRank和验证: %.6f (期望: 1.0, 差异: %.2e)\n", (float)sum, (float)diff);
+    printf("PageRank sum verification: %.6f (expected: 1.0, diff: %.2e)\n", (float)sum, (float)diff);
 #endif
     
     return diff < tolerance;

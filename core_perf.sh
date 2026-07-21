@@ -5,7 +5,7 @@ source ../../h100_env.sh
 cd build
 make -j
 
-CSV_FILE="../h100_perf/core_prefree3_h100.csv"
+CSV_FILE="../h100_perf/core_SPIKe3_h100.csv"
 echo "Matrix,rows,cols,nnzs,our_perf,cusparse_perf,our_pre,cusparse_pre" > "$CSV_FILE"
 
 MATRIX_LIST=(
@@ -100,19 +100,19 @@ MATRIX_LIST=(
 
 echo "Will test ${#MATRIX_LIST[@]} specified matrices"
 
-# 计数器
+# Counters
 count=0
 total=${#MATRIX_LIST[@]}
 
 for matrix_name in "${MATRIX_LIST[@]}"; do
     count=$((count + 1))
     
-    # 构建mtx文件路径
-    mtx_file="../../../preFree/data/mtx/$matrix_name/$matrix_name.mtx"
+    # Build the mtx file path
+    mtx_file="../../../SPIKe/data/mtx/$matrix_name/$matrix_name.mtx"
     
     echo "Testing [$count/$total]: $matrix_name"
     
-    # 检查文件是否存在
+    # Check whether the file exists
     if [ ! -f "$mtx_file" ]; then
         echo "  File not found: $mtx_file - recorded as MISSING"
         echo "$matrix_name,,,MISSING,MISSING,MISSING,MISSING,MISSING" >> "$CSV_FILE"
@@ -122,31 +122,31 @@ for matrix_name in "${MATRIX_LIST[@]}"; do
     
     output=$(yhrun -G 1 -p h100x ./cuda_perftest "$mtx_file" 2>&1)
     
-    # 解析矩阵维度信息（无论运行成功失败都尝试解析）
+    # Parse matrix dimensions regardless of whether the run succeeds
     rows=$(echo "$output" | grep "rows:" | sed 's/.*rows: *\([0-9]*\).*/\1/')
     cols=$(echo "$output" | grep "cols:" | sed 's/.*cols: *\([0-9]*\).*/\1/')
     nnzs=$(echo "$output" | grep "nnzs:" | sed 's/.*nnzs: *\([0-9]*\).*/\1/')
     
     if [ $? -eq 0 ]; then
-        # 运行成功，尝试解析性能数据
+        # Run succeeded; try to parse performance data
         our_perf=$(echo "$output" | grep "our_perf:" | sed 's/.*our_perf: *\([0-9.]*\) *ms.*/\1/')
         our_pre=$(echo "$output" | grep "our_perf:" | sed 's/.*our_pre: *\([0-9.]*\) *ms.*/\1/')
         cusparse_perf=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_perf: *\([0-9.]*\) *ms.*/\1/')
         cusparse_pre=$(echo "$output" | grep "cusparse_perf:" | sed 's/.*cusparse_pre: *\([0-9.]*\) *ms.*/\1/')
         
         if [[ -n "$our_perf" && -n "$cusparse_perf" && -n "$our_pre" && -n "$cusparse_pre" ]]; then
-            # 所有数据解析成功
+            # All data was parsed successfully
             echo "$matrix_name,$rows,$cols,$nnzs,$our_perf,$cusparse_perf,$our_pre,$cusparse_pre" >> "$CSV_FILE"
             sync
             echo "  Done - ${rows}x${cols}, nnzs:${nnzs}, our: ${our_perf}ms, cusparse: ${cusparse_perf}ms"
         else
-            # 解析失败，使用 OOM 标记
+            # Parsing failed; mark the entry as OOM
             echo "$matrix_name,$rows,$cols,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
             sync
             echo "  Parse failed - recorded as OOM"
         fi
     else
-        # 运行失败，使用 OOM 标记
+        # Run failed; mark the entry as OOM
         echo "$matrix_name,$rows,$cols,$nnzs,OOM,OOM,OOM,OOM" >> "$CSV_FILE"
         sync
         echo "  Run failed - recorded as OOM"
