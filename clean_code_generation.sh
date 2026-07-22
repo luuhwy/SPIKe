@@ -59,9 +59,22 @@ fi
 
 # 5. Restore CMakeLists.txt if it was modified
 echo "- Checking CMakeLists.txt..."
-if git status --porcelain CMakeLists.txt | grep -q "M"; then
+if command -v git &> /dev/null && git rev-parse --is-inside-work-tree &> /dev/null && git status --porcelain CMakeLists.txt | grep -q "M"; then
     git restore CMakeLists.txt
     echo "  ✓ CMakeLists.txt restored to original state"
+elif grep -q 'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/SPIKeSpMV_gen.cu")' CMakeLists.txt; then
+    python3 - <<'PY'
+from pathlib import Path
+
+cmake = Path("CMakeLists.txt")
+content = cmake.read_text()
+content = content.replace(
+    'set(cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/spmv_kernel/SPIKeSpMV_gen.cu")',
+    'file(GLOB_RECURSE cuda_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/**/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")',
+)
+cmake.write_text(content)
+PY
+    echo "  ✓ CMakeLists.txt restored to source build mode"
 else
     echo "  ✓ CMakeLists.txt is already in original state"
 fi

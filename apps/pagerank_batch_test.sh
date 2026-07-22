@@ -34,7 +34,6 @@ MATRICES=(
     "soc-sign-epinions"
     "wiki-Talk"
     "amazon-2008"
-    "amazon0505"
     "coAuthorsDBLP"
     "cit-Patents"
     "patents"

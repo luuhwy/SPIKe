@@ -12,14 +12,12 @@ p_nnz_values: [4,8]
 # Replace these paths with your actual matrix files
 test_matrices:
   all:
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/amazon-2008/amazon-2008.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/europe_osm/europe_osm.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/road_usa/road_usa.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/uk-2002/uk-2002.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/cage15/cage15.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/circuit5M/circuit5M.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/audikw_1/audikw_1.mtx"
-    - "/HOME/acict_hpjia/acict_hpjia_1/HDD_POOL/wangluhan/code/SPIKe/data/mtx/human_gene1/human_gene1.mtx"
+    - "data/mtx/circuit5M/circuit5M.mtx"
+    - "data/mtx/cfd2/cfd2.mtx"
+    - "data/mtx/it-2004/it-2004.mtx"
+    - "data/mtx/bcsstk39/bcsstk39.mtx"
+    - "data/mtx/arabic-2005/arabic-2005.mtx"
+    - "data/mtx/uk-2002/uk-2002.mtx"
 
 # Performance testing parameters
 performance_test:
@@ -32,8 +30,8 @@ gpu_device: 0
 
 # Execution command prefix for cluster/slurm environment
 # Leave empty for direct execution, or set to slurm command for cluster
-execution_prefix: ["yhrun", "-G", "1", "-p", "h100x"]
-# execution_prefix: []
+# Run directly. Select an idle GPU with CUDA_VISIBLE_DEVICES before launching.
+execution_prefix: []
 
 
 # Output settings

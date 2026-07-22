@@ -24,16 +24,29 @@ logger = logging.getLogger(__name__)
 class SpMVAutoTuner:
     def __init__(self, config_path='config.yaml'):
         """Initialize the auto-tuner with configuration"""
-        self.config = self.load_config(config_path)
         self.script_dir = Path(__file__).parent
         self.project_root = self.script_dir.parent
         self.build_dir = self.project_root / 'build'
+        self.config = self.load_config(config_path)
+        self.normalize_matrix_paths()
         self.results = {}
         
     def load_config(self, config_path):
         """Load configuration from YAML file"""
         with open(config_path, 'r') as f:
             return yaml.safe_load(f)
+
+    def normalize_matrix_paths(self):
+        """Resolve relative matrix paths from the project root."""
+        test_matrices = self.config.get('test_matrices', {})
+        for group, matrices in test_matrices.items():
+            normalized = []
+            for matrix in matrices:
+                matrix_path = Path(matrix)
+                if not matrix_path.is_absolute():
+                    matrix_path = self.project_root / matrix_path
+                normalized.append(str(matrix_path))
+            test_matrices[group] = normalized
     
     def build_execution_command(self, executable_path, matrix_path):
         """Build the complete execution command based on configuration"""

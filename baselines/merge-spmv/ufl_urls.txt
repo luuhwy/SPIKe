@@ -2303,7 +2303,6 @@ https://www.cise.ufl.edu/research/sparse/MM/SNAP/web-NotreDame.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/web-Stanford.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/amazon0302.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/amazon0312.tar.gz
-https://www.cise.ufl.edu/research/sparse/MM/SNAP/amazon0505.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/amazon0601.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/p2p-Gnutella04.tar.gz
 https://www.cise.ufl.edu/research/sparse/MM/SNAP/p2p-Gnutella05.tar.gz

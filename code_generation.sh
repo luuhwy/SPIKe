@@ -6,10 +6,17 @@ echo "================================================"
 echo "SPIKe SpMV Auto-tuning and Code Generation"
 echo "================================================"
 
+# Get the project root directory (where this script is located)
+PROJECT_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
 # Check if Python 3 is available
 if ! command -v python3 &> /dev/null; then
     echo "Error: Python 3 is required but not found!"
     exit 1
+fi
+
+if [ -f "$PROJECT_ROOT/.venv/bin/activate" ]; then
+    source "$PROJECT_ROOT/.venv/bin/activate"
 fi
 
 # Check if required Python packages are installed
@@ -29,12 +36,12 @@ if ! python3 -c "import numpy" &> /dev/null; then
 fi
 
 if [ ! -z "$MISSING_PACKAGES" ]; then
-    echo "Installing missing Python packages: $MISSING_PACKAGES"
-    pip3 install $MISSING_PACKAGES
+    echo "Installing missing Python packages in $PROJECT_ROOT/.venv:$MISSING_PACKAGES"
+    python3 -m venv "$PROJECT_ROOT/.venv"
+    source "$PROJECT_ROOT/.venv/bin/activate"
+    python3 -m pip install --upgrade pip
+    python3 -m pip install $MISSING_PACKAGES
 fi
-
-# Get the project root directory (where this script is located)
-PROJECT_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 # Check if required files exist
 echo "Checking required files..."

@@ -36,7 +36,6 @@ MATRIX_LIST=(
     "soc-sign-epinions"
     "wiki-Talk"
     "amazon-2008"
-    "amazon0505"
     # Graph Analytics - Citation
     "coAuthorsDBLP"
     "cit-Patents"

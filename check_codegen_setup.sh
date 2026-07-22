@@ -8,6 +8,10 @@ echo "================================================"
 # Get the directory where this script is located
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
+if [ -f "$SCRIPT_DIR/.venv/bin/activate" ]; then
+    source "$SCRIPT_DIR/.venv/bin/activate"
+fi
+
 # Check directory structure
 echo ""
 echo "Current directory: $SCRIPT_DIR"
