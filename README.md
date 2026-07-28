@@ -1,8 +1,7 @@
 # SPIKe
 
-SPIKe is a CUDA implementation of sparse matrix-vector multiplication (SpMV) with an
-optional auto-tuning workflow that can generate an optimized kernel for a given set of
-Matrix Market datasets.
+SPIKe is a CUDA-based SpMV kernel generator that combines lightweight online adaptation with optional offline auto-tuning to produce low-overhead, domain-specialized kernels for sparse iterative workloads.
+
 
 ## Overview
 
